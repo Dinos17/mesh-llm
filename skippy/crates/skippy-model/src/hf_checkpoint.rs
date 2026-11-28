@@ -683,11 +683,9 @@ mod tests {
         shard.extend_from_slice(header.as_bytes());
         shard.extend_from_slice(&tensor_bytes);
 
-        let safetensor = SafetensorFile::from_bytes(
-            "memory/model.safetensors",
-            Arc::<[u8]>::from(shard),
-        )
-        .unwrap();
+        let safetensor =
+            SafetensorFile::from_bytes("memory/model.safetensors", Arc::<[u8]>::from(shard))
+                .unwrap();
         let mut output = Vec::new();
         let copied = safetensor
             .stream_tensor("b.weight", &mut output, 2)
