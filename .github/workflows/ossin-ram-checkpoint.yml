@@ -1,0 +1,23 @@
+name: OSSIN RAM checkpoint source
+
+on:
+  push:
+    branches:
+      - ossin/ram-backed-checkpoint
+    paths:
+      - "skippy/crates/skippy-model/**"
+      - ".github/workflows/ossin-ram-checkpoint.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  model-tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - name: Checkout source
+        uses: actions/checkout@v4
+      - name: Run SafeTensors source tests
+        run: cargo test --locked -p skippy-model hf_checkpoint::tests --lib
