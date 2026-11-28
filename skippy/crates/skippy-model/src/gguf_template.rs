@@ -35,18 +35,23 @@ pub fn validate_native_checkpoint_architecture(config: &Value) -> Result<()> {
 
 pub fn mtp_layer_start_from_hf_config(source: &Path) -> Result<Option<u32>> {
     let config = read_hf_config(source)?;
-    if inkling_metadata::is_inkling_config(&config) {
-        return inkling_metadata::mtp_layer_start(&config);
+    mtp_layer_start_from_config(&config)
+}
+
+/// Resolve the MTP boundary from already-parsed in-memory Hugging Face config.
+pub fn mtp_layer_start_from_config(config: &Value) -> Result<Option<u32>> {
+    if inkling_metadata::is_inkling_config(config) {
+        return inkling_metadata::mtp_layer_start(config);
     }
-    let Some(nextn_layers) = optional_u32(&config, "num_nextn_predict_layers")
-        .or_else(|| optional_u32(&config, "mtp_num_hidden_layers"))
+    let Some(nextn_layers) = optional_u32(config, "num_nextn_predict_layers")
+        .or_else(|| optional_u32(config, "mtp_num_hidden_layers"))
     else {
         return Ok(None);
     };
     if nextn_layers == 0 {
         return Ok(None);
     }
-    required_u32(&config, "num_hidden_layers").map(Some)
+    required_u32(config, "num_hidden_layers").map(Some)
 }
 
 pub fn metadata_from_hf_config_with_options(
