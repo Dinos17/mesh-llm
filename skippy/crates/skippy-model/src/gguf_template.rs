@@ -1553,7 +1553,7 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    fn unique_temp_dir() -> PathBuf {    fn unique_temp_dir() -> PathBuf {
+    fn unique_temp_dir() -> PathBuf {
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
