@@ -1530,8 +1530,16 @@ mod tests {
         });
         let root = unique_temp_dir();
         fs::create_dir_all(&root).unwrap();
-        fs::write(root.join("config.json"), serde_json::to_vec(&config).unwrap()).unwrap();
-        fs::write(root.join("tokenizer.json"), serde_json::to_vec(&tokenizer).unwrap()).unwrap();
+        fs::write(
+            root.join("config.json"),
+            serde_json::to_vec(&config).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("tokenizer.json"),
+            serde_json::to_vec(&tokenizer).unwrap(),
+        )
+        .unwrap();
         fs::write(
             root.join("tokenizer_config.json"),
             serde_json::to_vec(&tokenizer_config).unwrap(),
