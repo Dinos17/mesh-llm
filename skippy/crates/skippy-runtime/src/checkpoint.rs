@@ -403,10 +403,6 @@ pub(crate) fn open_safetensors(
     let source = checkpoint_root(source);
     let checkpoint = DirectCheckpoint::open(source, 8 * 1024 * 1024)
         .with_context(|| format!("open SafeTensors checkpoint {}", source.display()))?;
-    let mut callback_state = CallbackState {
-        checkpoint,
-        last_error: None,
-    };
     let imatrix_path = config.checkpoint_imatrix.as_deref().map(|path| {
         if path.is_absolute() {
             path.to_path_buf()
@@ -419,6 +415,38 @@ pub(crate) fn open_safetensors(
         .map(|path| NativeImatrix::load(path, config.checkpoint_imatrix_sha256.as_deref()))
         .transpose()
         .context("load checkpoint importance matrix")?;
+    open_safetensors_checkpoint(checkpoint, quantization, config, imatrix)
+}
+
+/// Open an already prepared, RAM-backed checkpoint through the same native
+/// tensor-source callback as file-backed checkpoints. This path performs no
+/// checkpoint, imatrix, cache, or temporary-file reads itself.
+pub(crate) fn open_safetensors_from_memory(
+    checkpoint: DirectCheckpoint,
+    quantization: CheckpointQuantization,
+    config: &RuntimeConfig,
+) -> Result<*mut RawModel> {
+    anyhow::ensure!(
+        config.checkpoint_imatrix.is_none(),
+        "RAM-backed checkpoint loading does not accept a filesystem importance matrix"
+    );
+    anyhow::ensure!(
+        config.checkpoint_imatrix_sha256.is_none(),
+        "RAM-backed checkpoint loading does not accept a filesystem importance-matrix digest"
+    );
+    open_safetensors_checkpoint(checkpoint, quantization, config, None)
+}
+
+fn open_safetensors_checkpoint(
+    checkpoint: DirectCheckpoint,
+    quantization: CheckpointQuantization,
+    config: &RuntimeConfig,
+    imatrix: Option<NativeImatrix>,
+) -> Result<*mut RawModel> {
+    let mut callback_state = CallbackState {
+        checkpoint,
+        last_error: None,
+    };
     if quantization.requires_imatrix() && imatrix.is_none() {
         return Err(anyhow!(
             "checkpoint quantization {quantization:?} requires hardware.checkpoint_imatrix"
@@ -442,8 +470,9 @@ pub(crate) fn open_safetensors(
     let raw_config = config.as_raw()?;
     let mut raw = ptr::null_mut();
     let mut error: *mut Error = ptr::null_mut();
-    // SAFETY: metadata and callback state remain alive until the synchronous native open returns;
-    // output pointers are valid and the configuration owns its backing C strings.
+    // SAFETY: metadata, callback state, optional imatrix, and configuration backing
+    // strings remain alive until the synchronous native open returns. The exact
+    // resident_tensor_names list is passed unchanged through RuntimeConfig::as_raw.
     let status = unsafe {
         native_call!(skippy_model_open_from_source(
             callback_state.checkpoint.metadata_gguf().as_ptr().cast(),
