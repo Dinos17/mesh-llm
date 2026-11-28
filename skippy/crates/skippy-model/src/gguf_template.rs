@@ -1540,7 +1540,7 @@ mod tests {
 
         let file_backed = metadata_from_hf_config(&root, 7).unwrap();
         let in_memory = metadata_from_hf_config_values(
-            "llama-memory",
+            root.file_name().unwrap().to_str().unwrap(),
             7,
             &config,
             Some(&tokenizer),
