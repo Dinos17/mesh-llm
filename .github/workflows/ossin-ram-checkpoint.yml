@@ -8,6 +8,11 @@ on:
       - "skippy/crates/skippy-model/**"
       - "skippy/crates/skippy-runtime/**"
       - ".github/workflows/ossin-ram-checkpoint.yml"
+  pull_request:
+    paths:
+      - "skippy/crates/skippy-model/**"
+      - "skippy/crates/skippy-runtime/**"
+      - ".github/workflows/ossin-ram-checkpoint.yml"
   workflow_dispatch:
 
 permissions:
