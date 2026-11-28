@@ -10,7 +10,7 @@ use crate::gguf_writer::GgufKv;
 use crate::inkling_metadata;
 
 pub mod nemotron_mtp;
-use crate::tokenizer_metadata::push_tokenizer_metadata;
+use crate::tokenizer_metadata::{push_bound_tokenizer_metadata, push_tokenizer_metadata};
 
 #[derive(Debug, Clone, Copy)]
 pub struct MetadataOptions {
@@ -25,6 +25,58 @@ impl Default for MetadataOptions {
 
 pub fn metadata_from_hf_config(source: &Path, tensor_count: usize) -> Result<Vec<GgufKv>> {
     metadata_from_hf_config_with_options(source, tensor_count, MetadataOptions::default())
+}
+
+/// Build canonical metadata from parsed in-memory config and tokenizer assets.
+///
+/// This is the filesystem-free counterpart used by RAM-only workers. Inkling
+/// metadata is rejected until its family-specific metadata path is migrated
+/// to the same bound-input interface; silently emitting incomplete metadata
+/// would produce an invalid model.
+pub fn metadata_from_hf_config_values(
+    model_name: &str,
+    tensor_count: usize,
+    config: &Value,
+    tokenizer: Option<&Value>,
+    tokenizer_config: Option<&Value>,
+    options: MetadataOptions,
+) -> Result<Vec<GgufKv>> {
+    ensure!(
+        !inkling_metadata::is_inkling_config(config),
+        "in-memory metadata for Inkling checkpoints is not yet supported"
+    );
+    let arch = architecture_name(config)?;
+    let mut metadata = vec![
+        GgufKv::string("general.architecture", arch),
+        GgufKv::string("general.name", model_name),
+        GgufKv::bool("skippy.convert.raw_safetensors", false),
+        GgufKv::u64("skippy.convert.tensor_count", tensor_count as u64),
+    ];
+    push_common_llm_metadata(&mut metadata, arch, config, options)?;
+    push_attention_metadata(&mut metadata, arch, config)?;
+    push_glm_dsa_indexer_metadata(&mut metadata, arch, config)?;
+    push_moe_metadata(&mut metadata, arch, config)?;
+    if let Some(tokenizer) = tokenizer {
+        let tokenizer_config = tokenizer_config.cloned().unwrap_or(Value::Null);
+        push_bound_tokenizer_metadata(
+            &mut metadata,
+            config,
+            tokenizer,
+            &tokenizer_config,
+            crate::tokenizer_metadata::tokenizer_pre(config)?,
+            None,
+        )?;
+    }
+    if options.include_mtp {
+        push_if_u32(
+            &mut metadata,
+            arch,
+            "nextn_predict_layers",
+            config,
+            "num_nextn_predict_layers",
+        );
+    }
+    Ok(metadata)
 }
 
 /// Reject checkpoint families before expensive tensor inspection when the
