@@ -1,5 +1,47 @@
 // Family checkpoint validation coverage.
 #[test]
+fn direct_checkpoint_reads_tensor_from_memory_backed_shard() {
+    use std::sync::Arc;
+
+    let root = unique_temp_dir();
+    fs::create_dir_all(&root).unwrap();
+    write_qwen_config_and_tokenizer(&root);
+    let values = [1.0001_f32, 0.33333334_f32];
+    let shard_path = root.join("model.safetensors");
+    write_safetensor(
+        &shard_path,
+        &[(
+            "model.embed_tokens.weight",
+            "F32",
+            &[2, 1],
+            &f32_bytes(&values),
+        )],
+    );
+
+    let config: Value =
+        serde_json::from_slice(&fs::read(root.join("config.json")).unwrap()).unwrap();
+    let metadata = metadata_from_hf_config(&root, 1).unwrap();
+    let shard = Arc::<[u8]>::from(fs::read(&shard_path).unwrap());
+    let file = SafetensorFile::from_bytes("memory/model.safetensors", shard).unwrap();
+    let checkpoint = DirectCheckpoint::from_memory(
+        "memory/qwen-checkpoint",
+        &config,
+        metadata,
+        vec![file],
+        4,
+    )
+    .unwrap();
+
+    let mut decoded = [0.0_f32; 2];
+    checkpoint
+        .read_tensor_f32("token_embd.weight", &mut decoded)
+        .unwrap();
+
+    assert_eq!(decoded, values);
+    fs::remove_dir_all(root).unwrap();
+}
+
+#[test]
 fn direct_checkpoint_accepts_safetensors_file_path() {
     let root = unique_temp_dir();
     fs::create_dir_all(&root).unwrap();
