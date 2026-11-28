@@ -488,7 +488,8 @@ impl StageModel {
         quantization: crate::CheckpointQuantization,
         config: &RuntimeConfig,
     ) -> Result<Self> {
-        let raw = crate::checkpoint::open_safetensors_from_memory(checkpoint, quantization, config)?;
+        let raw =
+            crate::checkpoint::open_safetensors_from_memory(checkpoint, quantization, config)?;
         Self::from_opened_raw(
             raw,
             config,
