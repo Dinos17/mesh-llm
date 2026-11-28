@@ -1,6 +1,17 @@
 name: OSSIN native CPU runtime gate
 
 on:
+  push:
+    branches:
+      - ossin/ram-backed-checkpoint
+    paths:
+      - "skippy/crates/skippy-ffi/**"
+      - "skippy/crates/skippy-runtime/**"
+      - "skippy/llama_cpp/**"
+      - "skippy/scripts/**"
+      - "scripts/prepare-llama.sh"
+      - "scripts/build-llama.sh"
+      - ".github/workflows/ossin-native-cpu-gate.yml"
   workflow_dispatch:
 
 permissions:
