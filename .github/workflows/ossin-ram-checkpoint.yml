@@ -19,5 +19,7 @@ jobs:
     steps:
       - name: Checkout source
         uses: actions/checkout@v4
+      - name: Check Rust formatting
+        run: cargo fmt --package skippy-model -- --check
       - name: Run SafeTensors source tests
         run: cargo test --locked -p skippy-model hf_checkpoint::tests --lib
