@@ -1504,7 +1504,56 @@ mod tests {
         fs::remove_dir_all(root).unwrap();
     }
 
-    fn unique_temp_dir() -> PathBuf {
+    #[test]
+    fn in_memory_metadata_matches_file_backed_llama_metadata() {
+        let config: Value = serde_json::json!({
+            "model_type": "llama",
+            "vocab_size": 2,
+            "max_position_embeddings": 128,
+            "hidden_size": 4,
+            "intermediate_size": 8,
+            "num_hidden_layers": 1,
+            "num_attention_heads": 1,
+            "rms_norm_eps": 0.00001
+        });
+        let tokenizer: Value = serde_json::json!({
+            "model": {
+                "type": "BPE",
+                "vocab": {"a": 0, "b": 1},
+                "merges": [["a", "b"]]
+            },
+            "decoder": {"type": "ByteLevel"},
+            "added_tokens": []
+        });
+        let tokenizer_config: Value = serde_json::json!({
+            "add_bos_token": false
+        });
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(root.join("config.json"), serde_json::to_vec(&config).unwrap()).unwrap();
+        fs::write(root.join("tokenizer.json"), serde_json::to_vec(&tokenizer).unwrap()).unwrap();
+        fs::write(
+            root.join("tokenizer_config.json"),
+            serde_json::to_vec(&tokenizer_config).unwrap(),
+        )
+        .unwrap();
+
+        let file_backed = metadata_from_hf_config(&root, 7).unwrap();
+        let in_memory = metadata_from_hf_config_values(
+            "llama-memory",
+            7,
+            &config,
+            Some(&tokenizer),
+            Some(&tokenizer_config),
+            MetadataOptions::default(),
+        )
+        .unwrap();
+
+        assert_eq!(format!("{file_backed:?}"), format!("{in_memory:?}"));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    fn unique_temp_dir() -> PathBuf {    fn unique_temp_dir() -> PathBuf {
         static NEXT_ID: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
         let nanos = std::time::SystemTime::now()
             .duration_since(std::time::UNIX_EPOCH)
