@@ -193,7 +193,10 @@ impl DirectCheckpoint {
         buffer_size: usize,
     ) -> Result<Self> {
         ensure!(buffer_size > 0, "buffer_size must be greater than zero");
-        ensure!(!files.is_empty(), "in-memory checkpoint has no SafeTensors shards");
+        ensure!(
+            !files.is_empty(),
+            "in-memory checkpoint has no SafeTensors shards"
+        );
         let source = source_name.as_ref();
         let tensor_count = files.iter().map(|file| file.tensors().len()).sum();
         let mtp_layer_start = crate::gguf_template::mtp_layer_start_from_config(config)?;
