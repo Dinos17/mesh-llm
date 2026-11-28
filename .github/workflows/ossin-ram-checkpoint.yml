@@ -6,6 +6,7 @@ on:
       - ossin/ram-backed-checkpoint
     paths:
       - "skippy/crates/skippy-model/**"
+      - "skippy/crates/skippy-runtime/**"
       - ".github/workflows/ossin-ram-checkpoint.yml"
   workflow_dispatch:
 
@@ -20,6 +21,8 @@ jobs:
       - name: Checkout source
         uses: actions/checkout@v4
       - name: Check Rust formatting
-        run: cargo fmt --package skippy-model -- --check
+        run: cargo fmt --package skippy-model --package skippy-runtime -- --check
       - name: Run SafeTensors source tests
         run: cargo test --locked -p skippy-model hf_checkpoint::tests --lib
+      - name: Type-check RAM-backed runtime integration
+        run: cargo check --locked -p skippy-runtime
