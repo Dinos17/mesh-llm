@@ -71,3 +71,25 @@ crate. `skippy-model` maps and transforms source tensors, while the native
 Skippy ABI chooses destination tensor types and quantizes each stage-owned
 tensor as it is loaded. This initial direct path does not materialize a derived
 artifact cache and does not emit the GGUF model-open progress events.
+
+### Caller-owned RAM-backed checkpoints
+
+The OSSIN prototype adds `StageModel::open_safetensors_from_memory` for a
+checkpoint prepared from caller-owned buffers. The caller parses the HF config
+and tokenizer JSON in memory, creates `SafetensorFile::from_bytes` values
+from complete or range-assembled shard buffers, builds canonical metadata with
+`metadata_from_hf_config_values`, and passes the resulting
+`DirectCheckpoint::from_memory` into the runtime.
+
+This path reaches the same `skippy_model_open_from_source` callback as the
+file-backed loader. The stage's `RuntimeConfig::resident_tensor_names`
+allowlist is passed through unchanged, so RAM-backed loading does not bypass
+the layer-split tensor filter. The caller-owned shard buffers remain alive
+through the checkpoint object and are not written to disk by this loader.
+
+The current entry point deliberately rejects filesystem-backed importance
+matrices. Inkling-specific in-memory metadata is not yet supported. This API
+does not by itself guarantee that the wider runtime, native backend, model
+package, or application avoids all filesystem activity; callers must separately
+disable or redirect caches and validate the complete process under their
+storage policy.
