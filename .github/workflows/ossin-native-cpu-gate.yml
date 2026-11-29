@@ -45,7 +45,7 @@ jobs:
         run: scripts/prepare-llama.sh pinned
 
       - name: Build CPU native runtime and native probes
-        run: scripts/build-llama.sh
+        run: scripts/build-llama.sh --build-only
 
       - name: Verify native link closure
         run: |
