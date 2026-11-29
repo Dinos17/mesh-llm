@@ -138,7 +138,6 @@ pub async fn receive_activation_frame(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::types::ActivationPartDesc;
     use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, endpoint::presets};
     use std::net::{Ipv4Addr, SocketAddr};
 
