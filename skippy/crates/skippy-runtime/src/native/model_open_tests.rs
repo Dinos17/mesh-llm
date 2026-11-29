@@ -263,7 +263,7 @@ fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Res
         tensors.push((name.to_string(), shape.to_vec(), bytes));
     }
 
-    fn safetensors_bytes(tensors: &[(String, Vec<u64>, Vec<u8>)]) -> Result<Vec<u8>> {
+    fn safetensors_bytes(tensors: &[(String, Vec<u64>, Result<Vec<u8>>)]) -> Vec<u8> {
         let mut offset = 0_u64;
         let mut header = BTreeMap::new();
         for (name, shape, data) in tensors {
