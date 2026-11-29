@@ -30,8 +30,7 @@ pub async fn send_activation_frame(
         bail!("activation payload exceeds transport maximum");
     }
 
-    let descriptor = serde_json::to_vec(&frame.desc)
-        .context("serialize activation descriptor")?;
+    let descriptor = serde_json::to_vec(&frame.desc).context("serialize activation descriptor")?;
     if descriptor.is_empty() || descriptor.len() > MAX_DESCRIPTOR_BYTES {
         bail!("activation descriptor exceeds transport maximum");
     }
@@ -51,7 +50,9 @@ pub async fn send_activation_frame(
         .open_bi()
         .await
         .context("open activation QUIC stream")?;
-    send.write_all(&header).await.context("write activation header")?;
+    send.write_all(&header)
+        .await
+        .context("write activation header")?;
     send.write_all(&descriptor)
         .await
         .context("write activation descriptor")?;
@@ -99,8 +100,8 @@ pub async fn receive_activation_frame(
     recv.read_exact(&mut descriptor_bytes)
         .await
         .context("read activation descriptor")?;
-    let desc: ActivationDesc = serde_json::from_slice(&descriptor_bytes)
-        .context("decode activation descriptor")?;
+    let desc: ActivationDesc =
+        serde_json::from_slice(&descriptor_bytes).context("decode activation descriptor")?;
     if desc.payload_bytes != payload_len {
         bail!("activation descriptor payload length does not match wire header");
     }
@@ -156,8 +157,7 @@ mod tests {
     async fn transfers_activation_frame_over_authenticated_quic_stream() {
         let server = local_endpoint().await;
         let client = local_endpoint().await;
-        let server_addr = EndpointAddr::new(server.id())
-            .with_ip_addr(server.bound_sockets()[0]);
+        let server_addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
         let accept_task = tokio::spawn(async move {
             let incoming = server.accept().await.expect("incoming connection");
             let accepting = incoming.accept().expect("accept incoming connection");
@@ -169,8 +169,7 @@ mod tests {
             .connect(server_addr, ACTIVATION_ALPN)
             .await
             .expect("connect to loopback server");
-        let (_server_endpoint, server_connection) =
-            accept_task.await.expect("server task");
+        let (_server_endpoint, server_connection) = accept_task.await.expect("server task");
 
         let payload = vec![0x5a; 4096];
         let frame = ActivationFrame {
@@ -191,7 +190,11 @@ mod tests {
 
         let (sent, received) = tokio::join!(
             send_activation_frame(&client_connection, &frame),
-            receive_activation_frame(&server_connection, client.id(), MAX_ACTIVATION_PAYLOAD_BYTES)
+            receive_activation_frame(
+                &server_connection,
+                client.id(),
+                MAX_ACTIVATION_PAYLOAD_BYTES
+            )
         );
         sent.expect("send activation frame");
         let received = received.expect("receive activation frame");
@@ -226,12 +229,9 @@ mod tests {
             .await
             .expect("bind unrelated endpoint")
             .id();
-        let result = receive_activation_frame(
-            &server_connection,
-            wrong_peer,
-            MAX_ACTIVATION_PAYLOAD_BYTES,
-        )
-        .await;
+        let result =
+            receive_activation_frame(&server_connection, wrong_peer, MAX_ACTIVATION_PAYLOAD_BYTES)
+                .await;
         assert!(result.is_err());
 
         client.close().await;
