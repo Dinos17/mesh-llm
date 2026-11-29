@@ -245,7 +245,7 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
 /// planner for a contiguous two-stage split. This validates that the boundary
 /// has matching planner-owned activation identities before either stage loads.
 #[test]
-fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Result<()> {
+fn executes_two_contiguous_native_stages_through_activation_frame_handoff() -> Result<()> {
     use serde_json::{Value, json};
     use skippy_model::{
         gguf_template::{MetadataOptions, metadata_from_hf_config_values},
@@ -417,6 +417,54 @@ fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Res
     ensure!(
         plans[0].activation_export_bindings == plans[1].activation_import_bindings,
         "stage boundary activation bindings do not match"
+    );
+
+    let mut first_config = RuntimeConfig {
+        layer_start: 0,
+        layer_end: 1,
+        ctx_size: 32,
+        lane_count: 1,
+        ..RuntimeConfig::default()
+    };
+    plans[0].clone().apply_to(&mut first_config);
+    let first_model = StageModel::open(&gguf_path, &first_config)?;
+    ensure!(
+        first_model.output_activation_boundary().is_some(),
+        "first native stage did not expose its activation output boundary"
+    );
+
+    let mut second_config = RuntimeConfig {
+        layer_start: 1,
+        layer_end: 2,
+        ctx_size: 32,
+        lane_count: 1,
+        ..RuntimeConfig::default()
+    };
+    plans[1].clone().apply_to(&mut second_config);
+    let second_model = StageModel::open(&gguf_path, &second_config)?;
+    ensure!(
+        second_model.input_activation_boundary().is_some(),
+        "second native stage did not expose its activation input boundary"
+    );
+
+    let mut first_session = first_model.create_session()?;
+    let activation = first_session.prefill_chunk_frame(&[1], None, 0)?;
+    ensure!(
+        activation.desc.payload_bytes > 0
+            && activation.desc.payload_bytes == activation.payload.len() as u64,
+        "first native stage returned an empty or malformed activation frame"
+    );
+
+    let mut second_session = second_model.create_session()?;
+    let (predicted_token, _) =
+        second_session.prefill_chunk_frame_sampled(&[1], None, Some(&activation), 0)?;
+    ensure!(
+        (0..4).contains(&predicted_token),
+        "second native stage returned a token outside the model vocabulary"
+    );
+    ensure!(
+        second_session.token_count() == 1,
+        "second native stage did not account for the activation-fed prefill"
     );
     Ok(())
 }
