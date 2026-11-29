@@ -183,15 +183,10 @@ mod tests {
                 layer_end: 1,
                 token_count: 2,
                 sequence_count: 1,
-                part_count: 1,
+                part_count: 0,
                 payload_bytes: payload.len() as u64,
                 frontier_identity: [0x2a; 32],
-                parts: {
-                    let mut parts = [ActivationPartDesc::default(); 8];
-                    parts[0].payload_offset = 0;
-                    parts[0].payload_bytes = payload.len() as u64;
-                    parts
-                },
+                parts: Default::default(),
             },
             payload,
         };
