@@ -224,5 +224,19 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
         model.workload_info()?.kind == super::ModelWorkload::CausalGeneration,
         "synthetic checkpoint did not load as a causal-generation model"
     );
+
+    // Go beyond model-open: run a real CPU prefill and one autoregressive
+    // decode step using only token IDs and checkpoint tensors held in RAM.
+    let mut session = model.create_session()?;
+    session.prefill_chunk(&[1])?;
+    let predicted = session.decode_step_sampled(2, None)?;
+    ensure!(
+        (0..4).contains(&predicted),
+        "native decode returned token {predicted} outside the fixture vocabulary"
+    );
+    ensure!(
+        session.token_count() == 2,
+        "native session did not account for prefill and decode tokens"
+    );
     Ok(())
 }
