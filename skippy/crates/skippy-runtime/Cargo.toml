@@ -27,7 +27,8 @@ serde.workspace = true
 serde_json.workspace = true
 sha2.workspace = true
 libc = "0.2"
-tokio = { version = "1", features = ["sync"] }
+tokio = { version = "1", features = ["sync", "io-util", "rt-multi-thread", "macros", "time", "net"] }
+iroh = { version = "1.4.1", default-features = false, features = ["metrics", "fast-apple-datapath", "portmapper", "tls-aws-lc-rs"] }
 
 [dev-dependencies]
 tempfile = "3"
