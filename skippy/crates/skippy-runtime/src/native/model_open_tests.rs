@@ -77,3 +77,137 @@ fn rejected_projector_unloads_the_opened_model() -> Result<()> {
     );
     Ok(())
 }
+
+
+/// Exercise the complete RAM-backed SafeTensors -> native llama.cpp model-open
+/// path using a tiny synthetic Llama checkpoint. No checkpoint or metadata is
+/// written to the filesystem.
+#[test]
+fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<()> {
+    use serde_json::{Value, json};
+    use skippy_model::{
+        gguf_template::{MetadataOptions, metadata_from_hf_config_values},
+        gguf_writer::DirectCheckpoint,
+        hf_checkpoint::SafetensorFile,
+    };
+    use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
+
+    fn add_tensor(
+        tensors: &mut Vec<(String, Vec<u64>, Vec<u8>)>,
+        name: &str,
+        shape: &[u64],
+    ) {
+        let count = shape.iter().product::<u64>() as usize;
+        let mut bytes = Vec::with_capacity(count * 4);
+        for _ in 0..count {
+            bytes.extend_from_slice(&1.0_f32.to_le_bytes());
+        }
+        tensors.push((name.to_string(), shape.to_vec(), bytes));
+    }
+
+    fn safetensors_bytes(tensors: &[(String, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
+        let mut offset = 0_u64;
+        let mut header = BTreeMap::new();
+        for (name, shape, data) in tensors {
+            let end = offset + data.len() as u64;
+            header.insert(
+                name.clone(),
+                json!({"dtype":"F32","shape":shape,"data_offsets":[offset,end]}),
+            );
+            offset = end;
+        }
+        let header = serde_json::to_vec(&Value::Object(header.into_iter().collect())).unwrap();
+        let mut bytes = Vec::with_capacity(8 + header.len() + offset as usize);
+        bytes.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        bytes.extend_from_slice(&header);
+        for (_, _, data) in tensors {
+            bytes.extend_from_slice(data);
+        }
+        bytes
+    }
+
+    crate::test_support::require_native_runtime();
+
+    let config_json = json!({
+        "model_type":"llama",
+        "vocab_size":4,
+        "max_position_embeddings":128,
+        "hidden_size":4,
+        "intermediate_size":8,
+        "num_hidden_layers":1,
+        "num_attention_heads":2,
+        "num_key_value_heads":1,
+        "head_dim":2,
+        "rope_theta":500000,
+        "rms_norm_eps":1e-5
+    });
+    let tokenizer = json!({
+        "model":{"type":"BPE","vocab":{
+            "a":0,"b":1,"<|end_of_text|>":2,"<|start_header_id|>":3
+        },"merges":["a b"]},
+        "decoder":{"type":"ByteLevel"},
+        "added_tokens":[
+            {"id":2,"content":"<|end_of_text|>","special":true},
+            {"id":3,"content":"<|start_header_id|>","special":true}
+        ]
+    });
+    let tokenizer_config = json!({
+        "eos_token":"<|end_of_text|>",
+        "add_bos_token":true
+    });
+
+    let mut tensors = Vec::new();
+    add_tensor(&mut tensors, "model.embed_tokens.weight", &[4, 4]);
+    add_tensor(&mut tensors, "model.layers.0.input_layernorm.weight", &[4]);
+    add_tensor(&mut tensors, "model.layers.0.self_attn.q_proj.weight", &[4, 4]);
+    add_tensor(&mut tensors, "model.layers.0.self_attn.k_proj.weight", &[2, 4]);
+    add_tensor(&mut tensors, "model.layers.0.self_attn.v_proj.weight", &[2, 4]);
+    add_tensor(&mut tensors, "model.layers.0.self_attn.o_proj.weight", &[4, 4]);
+    add_tensor(&mut tensors, "model.layers.0.post_attention_layernorm.weight", &[4]);
+    add_tensor(&mut tensors, "model.layers.0.mlp.gate_proj.weight", &[8, 4]);
+    add_tensor(&mut tensors, "model.layers.0.mlp.up_proj.weight", &[8, 4]);
+    add_tensor(&mut tensors, "model.layers.0.mlp.down_proj.weight", &[4, 8]);
+    add_tensor(&mut tensors, "model.norm.weight", &[4]);
+    add_tensor(&mut tensors, "lm_head.weight", &[4, 4]);
+
+    let metadata = metadata_from_hf_config_values(
+        "ossin-ram-native-fixture",
+        tensors.len(),
+        &config_json,
+        Some(&tokenizer),
+        Some(&tokenizer_config),
+        MetadataOptions::default(),
+    )?;
+    let shard: Arc<[u8]> = safetensors_bytes(&tensors).into();
+    let safetensor = SafetensorFile::from_bytes(
+        PathBuf::from("model.safetensors"),
+        shard,
+    )?;
+    let checkpoint = DirectCheckpoint::from_memory(
+        "ossin-ram-native-fixture",
+        &config_json,
+        metadata,
+        vec![safetensor],
+        4096,
+    )?;
+    let runtime_config = RuntimeConfig {
+        layer_end: 1,
+        ctx_size: 32,
+        lane_count: 1,
+        n_gpu_layers: 0,
+        selected_backend_device: Some("CPU".into()),
+        ..RuntimeConfig::default()
+    };
+
+    let model = StageModel::open_safetensors_from_memory(
+        checkpoint,
+        crate::CheckpointQuantization::Preserve,
+        &runtime_config,
+    )?;
+    ensure!(model.has_native_model(), "native model handle was not created");
+    ensure!(
+        model.workload_info()?.kind == super::ModelWorkload::CausalGeneration,
+        "synthetic checkpoint did not load as a causal-generation model"
+    );
+    Ok(())
+}
