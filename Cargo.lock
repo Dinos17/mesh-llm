@@ -9088,6 +9088,7 @@ dependencies = [
  "anyhow",
  "crossbeam-queue",
  "hex",
+ "iroh",
  "libc",
  "serde",
  "serde_json",
