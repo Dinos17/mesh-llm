@@ -100,7 +100,7 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
         tensors.push((name.to_string(), shape.to_vec(), bytes));
     }
 
-    fn safetensors_bytes(tensors: &[(String, Vec<u64>, Vec<u8>)]) -> Vec<u8> {
+    fn safetensors_bytes(tensors: &[(String, Vec<u64>, Vec<u8>)]) -> Result<Vec<u8>> {
         let mut offset = 0_u64;
         let mut header = BTreeMap::new();
         for (name, shape, data) in tensors {
@@ -282,7 +282,7 @@ fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Res
         for (_, _, data) in tensors {
             bytes.extend_from_slice(data);
         }
-        Ok::<_, anyhow::Error>(bytes)?
+        Ok(bytes)
     }
 
     crate::test_support::require_native_runtime();
@@ -349,7 +349,7 @@ fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Res
     )?;
     fs::write(
         checkpoint_dir.join("model.safetensors"),
-        safetensors_bytes(&tensors),
+        safetensors_bytes(&tensors)?,
     )?;
     let gguf_path = temp.path().join("two-layer-fixture.gguf");
     write_raw_safetensors_gguf(
