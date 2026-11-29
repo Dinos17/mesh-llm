@@ -19,13 +19,10 @@ const MAX_DESCRIPTOR_BYTES: usize = 64 * 1024;
 pub const MAX_ACTIVATION_PAYLOAD_BYTES: u64 = 256 * 1024 * 1024;
 
 /// Send one descriptor-plus-payload activation frame on a fresh QUIC bi-stream.
-pub async fn send_activation_frame(
-    connection: &Connection,
-    frame: &ActivationFrame,
-) -> Result<()> {
+pub async fn send_activation_frame(connection: &Connection, frame: &ActivationFrame) -> Result<()> {
     frame.validate_payload_len()?;
-    let payload_len = u64::try_from(frame.payload.len())
-        .context("activation payload length exceeds u64")?;
+    let payload_len =
+        u64::try_from(frame.payload.len()).context("activation payload length exceeds u64")?;
     if payload_len > MAX_ACTIVATION_PAYLOAD_BYTES {
         bail!("activation payload exceeds transport maximum");
     }
@@ -208,8 +205,7 @@ mod tests {
     async fn rejects_activation_from_an_unadmitted_peer() {
         let server = local_endpoint().await;
         let client = local_endpoint().await;
-        let server_addr = EndpointAddr::new(server.id())
-            .with_ip_addr(server.bound_sockets()[0]);
+        let server_addr = EndpointAddr::new(server.id()).with_ip_addr(server.bound_sockets()[0]);
         let accept_task = tokio::spawn(async move {
             let incoming = server.accept().await.expect("incoming connection");
             let accepting = incoming.accept().expect("accept incoming connection");
@@ -220,8 +216,7 @@ mod tests {
             .connect(server_addr, ACTIVATION_ALPN)
             .await
             .expect("connect to loopback server");
-        let (_server_endpoint, server_connection) =
-            accept_task.await.expect("server task");
+        let (_server_endpoint, server_connection) = accept_task.await.expect("server task");
 
         let wrong_peer = Endpoint::builder(presets::Minimal)
             .secret_key(SecretKey::generate())
