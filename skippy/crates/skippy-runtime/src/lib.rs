@@ -3,6 +3,7 @@ pub use skippy_ffi::Status;
 pub(crate) use skippy_ffi::TensorRole;
 
 mod activation;
+pub mod activation_transport;
 mod capability_probe;
 mod chat_sampling_metadata;
 mod checkpoint;
