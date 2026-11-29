@@ -241,7 +241,6 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
     Ok(())
 }
 
-
 /// Build a real two-layer GGUF inventory and ask the production native
 /// planner for a contiguous two-stage split. This validates that the boundary
 /// has matching planner-owned activation identities before either stage loads.
@@ -319,15 +318,51 @@ fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Res
     add_tensor(&mut tensors, "model.embed_tokens.weight", &[4, 4]);
     for layer in 0..2 {
         let prefix = format!("model.layers.{layer}");
-        add_tensor(&mut tensors, &format!("{prefix}.input_layernorm.weight"), &[4]);
-        add_tensor(&mut tensors, &format!("{prefix}.self_attn.q_proj.weight"), &[4, 4]);
-        add_tensor(&mut tensors, &format!("{prefix}.self_attn.k_proj.weight"), &[2, 4]);
-        add_tensor(&mut tensors, &format!("{prefix}.self_attn.v_proj.weight"), &[2, 4]);
-        add_tensor(&mut tensors, &format!("{prefix}.self_attn.o_proj.weight"), &[4, 4]);
-        add_tensor(&mut tensors, &format!("{prefix}.post_attention_layernorm.weight"), &[4]);
-        add_tensor(&mut tensors, &format!("{prefix}.mlp.gate_proj.weight"), &[8, 4]);
-        add_tensor(&mut tensors, &format!("{prefix}.mlp.up_proj.weight"), &[8, 4]);
-        add_tensor(&mut tensors, &format!("{prefix}.mlp.down_proj.weight"), &[4, 8]);
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.input_layernorm.weight"),
+            &[4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.self_attn.q_proj.weight"),
+            &[4, 4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.self_attn.k_proj.weight"),
+            &[2, 4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.self_attn.v_proj.weight"),
+            &[2, 4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.self_attn.o_proj.weight"),
+            &[4, 4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.post_attention_layernorm.weight"),
+            &[4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.mlp.gate_proj.weight"),
+            &[8, 4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.mlp.up_proj.weight"),
+            &[8, 4],
+        );
+        add_tensor(
+            &mut tensors,
+            &format!("{prefix}.mlp.down_proj.weight"),
+            &[4, 8],
+        );
     }
     add_tensor(&mut tensors, "model.norm.weight", &[4]);
     add_tensor(&mut tensors, "lm_head.weight", &[4, 4]);
@@ -365,12 +400,7 @@ fn plans_two_contiguous_native_stages_with_matching_activation_frontier() -> Res
         },
     )?;
 
-    let plans = crate::plan_gguf_stage_runtime_plans(
-        &gguf_path,
-        &[(0, 1), (1, 2)],
-        32,
-        1,
-    )?;
+    let plans = crate::plan_gguf_stage_runtime_plans(&gguf_path, &[(0, 1), (1, 2)], 32, 1)?;
     ensure!(plans.len() == 2, "planner did not return two stage plans");
     ensure!(
         !plans[0].activation_export_identities.is_empty(),
