@@ -78,7 +78,6 @@ fn rejected_projector_unloads_the_opened_model() -> Result<()> {
     Ok(())
 }
 
-
 /// Exercise the complete RAM-backed SafeTensors -> native llama.cpp model-open
 /// path using a tiny synthetic Llama checkpoint. No checkpoint or metadata is
 /// written to the filesystem.
@@ -92,11 +91,7 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
     };
     use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
-    fn add_tensor(
-        tensors: &mut Vec<(String, Vec<u64>, Vec<u8>)>,
-        name: &str,
-        shape: &[u64],
-    ) {
+    fn add_tensor(tensors: &mut Vec<(String, Vec<u64>, Vec<u8>)>, name: &str, shape: &[u64]) {
         let count = shape.iter().product::<u64>() as usize;
         let mut bytes = Vec::with_capacity(count * 4);
         for _ in 0..count {
@@ -159,11 +154,31 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
     let mut tensors = Vec::new();
     add_tensor(&mut tensors, "model.embed_tokens.weight", &[4, 4]);
     add_tensor(&mut tensors, "model.layers.0.input_layernorm.weight", &[4]);
-    add_tensor(&mut tensors, "model.layers.0.self_attn.q_proj.weight", &[4, 4]);
-    add_tensor(&mut tensors, "model.layers.0.self_attn.k_proj.weight", &[2, 4]);
-    add_tensor(&mut tensors, "model.layers.0.self_attn.v_proj.weight", &[2, 4]);
-    add_tensor(&mut tensors, "model.layers.0.self_attn.o_proj.weight", &[4, 4]);
-    add_tensor(&mut tensors, "model.layers.0.post_attention_layernorm.weight", &[4]);
+    add_tensor(
+        &mut tensors,
+        "model.layers.0.self_attn.q_proj.weight",
+        &[4, 4],
+    );
+    add_tensor(
+        &mut tensors,
+        "model.layers.0.self_attn.k_proj.weight",
+        &[2, 4],
+    );
+    add_tensor(
+        &mut tensors,
+        "model.layers.0.self_attn.v_proj.weight",
+        &[2, 4],
+    );
+    add_tensor(
+        &mut tensors,
+        "model.layers.0.self_attn.o_proj.weight",
+        &[4, 4],
+    );
+    add_tensor(
+        &mut tensors,
+        "model.layers.0.post_attention_layernorm.weight",
+        &[4],
+    );
     add_tensor(&mut tensors, "model.layers.0.mlp.gate_proj.weight", &[8, 4]);
     add_tensor(&mut tensors, "model.layers.0.mlp.up_proj.weight", &[8, 4]);
     add_tensor(&mut tensors, "model.layers.0.mlp.down_proj.weight", &[4, 8]);
@@ -179,10 +194,7 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
         MetadataOptions::default(),
     )?;
     let shard: Arc<[u8]> = safetensors_bytes(&tensors).into();
-    let safetensor = SafetensorFile::from_bytes(
-        PathBuf::from("model.safetensors"),
-        shard,
-    )?;
+    let safetensor = SafetensorFile::from_bytes(PathBuf::from("model.safetensors"), shard)?;
     let checkpoint = DirectCheckpoint::from_memory(
         "ossin-ram-native-fixture",
         &config_json,
@@ -204,7 +216,10 @@ fn opens_tiny_safetensors_checkpoint_from_memory_in_native_runtime() -> Result<(
         crate::CheckpointQuantization::Preserve,
         &runtime_config,
     )?;
-    ensure!(model.has_native_model(), "native model handle was not created");
+    ensure!(
+        model.has_native_model(),
+        "native model handle was not created"
+    );
     ensure!(
         model.workload_info()?.kind == super::ModelWorkload::CausalGeneration,
         "synthetic checkpoint did not load as a causal-generation model"
