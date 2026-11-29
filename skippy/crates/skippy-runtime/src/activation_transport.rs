@@ -7,7 +7,6 @@
 use anyhow::{Context, Result, bail};
 use iroh::{EndpointId, endpoint::Connection};
 use sha2::{Digest, Sha256};
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 use crate::types::{ActivationDesc, ActivationFrame};
 
