@@ -35,14 +35,25 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             let server = endpoint().await?;
             let address = server.bound_sockets()[0];
             println!("OSSIN_QUIC_READY {} {}", server.id(), address);
-            let incoming = server.accept().await.context("wait for client")?;
-            let connection = incoming.accept()?.await.context("server handshake")?;
-            let frame = receive_activation_frame(
-                &connection,
-                connection.remote_id(),
-                MAX_ACTIVATION_PAYLOAD_BYTES,
+            let incoming = tokio::time::timeout(std::time::Duration::from_secs(30), server.accept())
+                .await
+                .context("timed out waiting for client")??;
+            let connection = tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                incoming.accept()?.await,
             )
-            .await?;
+            .await
+            .context("timed out during server handshake")??;
+            let frame = tokio::time::timeout(
+                std::time::Duration::from_secs(30),
+                receive_activation_frame(
+                    &connection,
+                    connection.remote_id(),
+                    MAX_ACTIVATION_PAYLOAD_BYTES,
+                ),
+            )
+            .await
+            .context("timed out receiving activation frame")??;
             ensure!(frame.payload == vec![0x6d; 32 * 1024], "payload mismatch");
             ensure!(frame.desc.producer_stage_index == 3, "descriptor mismatch");
             connection.close(0u32.into(), b"test complete");
