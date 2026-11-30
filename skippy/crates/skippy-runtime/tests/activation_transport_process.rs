@@ -13,7 +13,7 @@ use skippy_runtime::{
     types::{ActivationDesc, ActivationFrame},
 };
 use std::{
-    io::{BufRead, BufReader},
+    io::{BufRead, BufReader, Write},
     net::{Ipv4Addr, SocketAddr},
     process::{Command, Stdio},
 };
@@ -34,7 +34,8 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
         Ok("server") => {
             let server = endpoint().await?;
             let address = server.bound_sockets()[0];
-            println!("OSSIN_QUIC_READY {} {}", server.id(), address);
+            writeln!(std::io::stdout(), "OSSIN_QUIC_READY {} {}", server.id(), address)?;
+            std::io::stdout().flush()?;
             let incoming =
                 tokio::time::timeout(std::time::Duration::from_secs(30), server.accept())
                     .await
