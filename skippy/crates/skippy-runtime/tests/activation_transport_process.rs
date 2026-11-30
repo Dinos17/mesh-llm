@@ -64,8 +64,9 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             .context("timed out receiving activation frame")??;
             ensure!(frame.payload == vec![0x6d; 32 * 1024], "payload mismatch");
             ensure!(frame.desc.producer_stage_index == 3, "descriptor mismatch");
-            connection.close(0u32.into(), b"test complete");
-            server.close().await;
+            let (mut ack_send, _ack_recv) = connection.open_bi().await?;
+            tokio::io::AsyncWriteExt::write_all(&mut ack_send, b"OK").await?;
+            ack_send.finish()?;
             Ok(())
         }
         Ok("client") => {
@@ -91,6 +92,10 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 payload: vec![0x6d; 32 * 1024],
             };
             send_activation_frame(&connection, &frame).await?;
+            let (_ack_send, mut ack_recv) = connection.accept_bi().await?;
+            let mut ack = [0_u8; 2];
+            tokio::io::AsyncReadExt::read_exact(&mut ack_recv, &mut ack).await?;
+            ensure!(&ack == b"OK", "server acknowledgement mismatch");
             client.close().await;
             Ok(())
         }
