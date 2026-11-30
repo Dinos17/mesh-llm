@@ -6,11 +6,11 @@
 use anyhow::{Context, Result, ensure};
 use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, endpoint::presets};
 use skippy_runtime::{
+    ActivationDesc, ActivationFrame,
     activation_transport::{
         ACTIVATION_ALPN, MAX_ACTIVATION_PAYLOAD_BYTES, receive_activation_frame,
         send_activation_frame,
     },
-    ActivationDesc, ActivationFrame,
 };
 use std::{
     io::{BufRead, BufReader, Write},
@@ -41,22 +41,17 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 address
             )?;
             std::io::stdout().flush()?;
-            let incoming = tokio::time::timeout(
-                std::time::Duration::from_secs(30),
-                server.accept(),
-            )
-            .await
-            .context("timed out waiting for client")?
-            .context("server endpoint closed before client arrived")?;
+            let incoming =
+                tokio::time::timeout(std::time::Duration::from_secs(30), server.accept())
+                    .await
+                    .context("timed out waiting for client")?
+                    .context("server endpoint closed before client arrived")?;
             let accepting = incoming
                 .accept()
                 .context("failed to accept incoming connection")?;
-            let connection = tokio::time::timeout(
-                std::time::Duration::from_secs(30),
-                accepting,
-            )
-            .await
-            .context("timed out during server handshake")??;
+            let connection = tokio::time::timeout(std::time::Duration::from_secs(30), accepting)
+                .await
+                .context("timed out during server handshake")??;
             let frame = tokio::time::timeout(
                 std::time::Duration::from_secs(30),
                 receive_activation_frame(
