@@ -35,15 +35,14 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             let server = endpoint().await?;
             let address = server.bound_sockets()[0];
             println!("OSSIN_QUIC_READY {} {}", server.id(), address);
-            let incoming = tokio::time::timeout(std::time::Duration::from_secs(30), server.accept())
-                .await
-                .context("timed out waiting for client")??;
-            let connection = tokio::time::timeout(
-                std::time::Duration::from_secs(30),
-                incoming.accept()?.await,
-            )
-            .await
-            .context("timed out during server handshake")??;
+            let incoming =
+                tokio::time::timeout(std::time::Duration::from_secs(30), server.accept())
+                    .await
+                    .context("timed out waiting for client")??;
+            let connection =
+                tokio::time::timeout(std::time::Duration::from_secs(30), incoming.accept()?.await)
+                    .await
+                    .context("timed out during server handshake")??;
             let frame = tokio::time::timeout(
                 std::time::Duration::from_secs(30),
                 receive_activation_frame(
@@ -89,7 +88,11 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
         _ => {
             let executable = std::env::current_exe()?;
             let mut server = Command::new(&executable)
-                .args(["--exact", "quic_activation_handoff_between_separate_processes", "--nocapture"])
+                .args([
+                    "--exact",
+                    "quic_activation_handoff_between_separate_processes",
+                    "--nocapture",
+                ])
                 .env("OSSIN_QUIC_PROCESS_ROLE", "server")
                 .stdout(Stdio::piped())
                 .stderr(Stdio::inherit())
@@ -111,15 +114,25 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             let fields: Vec<_> = ready.split_whitespace().collect();
             ensure!(fields.len() == 3, "malformed server ready line: {ready}");
             let client_status = Command::new(&executable)
-                .args(["--exact", "quic_activation_handoff_between_separate_processes", "--nocapture"])
+                .args([
+                    "--exact",
+                    "quic_activation_handoff_between_separate_processes",
+                    "--nocapture",
+                ])
                 .env("OSSIN_QUIC_PROCESS_ROLE", "client")
                 .env("OSSIN_QUIC_SERVER_ID", fields[1])
                 .env("OSSIN_QUIC_SERVER_ADDR", fields[2])
                 .status()?;
-            ensure!(client_status.success(), "client process failed: {client_status}");
+            ensure!(
+                client_status.success(),
+                "client process failed: {client_status}"
+            );
             drop(reader);
             let server_status = server.wait()?;
-            ensure!(server_status.success(), "server process failed: {server_status}");
+            ensure!(
+                server_status.success(),
+                "server process failed: {server_status}"
+            );
             Ok(())
         }
     }
