@@ -41,17 +41,20 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 address
             )?;
             std::io::stdout().flush()?;
+            eprintln!("OSSIN_QUIC_SERVER: ready; waiting for incoming connection");
             let incoming =
                 tokio::time::timeout(std::time::Duration::from_secs(30), server.accept())
                     .await
                     .context("timed out waiting for client")?
                     .context("server endpoint closed before client arrived")?;
+            eprintln!("OSSIN_QUIC_SERVER: incoming connection received");
             let accepting = incoming
                 .accept()
                 .context("failed to accept incoming connection")?;
             let connection = tokio::time::timeout(std::time::Duration::from_secs(30), accepting)
                 .await
                 .context("timed out during server handshake")??;
+            eprintln!("OSSIN_QUIC_SERVER: handshake complete; accepting activation frame");
             let frame = tokio::time::timeout(
                 std::time::Duration::from_secs(30),
                 receive_activation_frame(
@@ -62,11 +65,23 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             )
             .await
             .context("timed out receiving activation frame")??;
+            eprintln!("OSSIN_QUIC_SERVER: activation frame received");
             ensure!(frame.payload == vec![0x6d; 32 * 1024], "payload mismatch");
             ensure!(frame.desc.producer_stage_index == 3, "descriptor mismatch");
-            let (mut ack_send, _ack_recv) = connection.open_bi().await?;
-            tokio::io::AsyncWriteExt::write_all(&mut ack_send, b"OK").await?;
+            let (mut ack_send, _ack_recv) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                connection.open_bi(),
+            )
+            .await
+            .context("server timed out opening acknowledgement stream")??;
+            tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                tokio::io::AsyncWriteExt::write_all(&mut ack_send, b"OK"),
+            )
+            .await
+            .context("server timed out writing acknowledgement")??;
             ack_send.finish()?;
+            eprintln!("OSSIN_QUIC_SERVER: acknowledgement sent");
             Ok(())
         }
         Ok("client") => {
@@ -95,10 +110,12 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             send_activation_frame(&connection, &frame)
                 .await
                 .context("client failed to send activation frame")?;
-            let (_ack_send, mut ack_recv) = connection
-                .accept_bi()
-                .await
-                .context("client timed out waiting for receiver acknowledgement stream")?;
+            let (_ack_send, mut ack_recv) = tokio::time::timeout(
+                std::time::Duration::from_secs(10),
+                connection.accept_bi(),
+            )
+            .await
+            .context("client timed out waiting for receiver acknowledgement stream")??;
             let mut ack = [0_u8; 2];
             tokio::io::AsyncReadExt::read_exact(&mut ack_recv, &mut ack)
                 .await
