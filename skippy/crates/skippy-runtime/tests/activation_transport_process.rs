@@ -23,8 +23,8 @@ async fn endpoint() -> Result<Endpoint> {
         .secret_key(SecretKey::generate())
         .alpns(vec![ACTIVATION_ALPN.to_vec()])
         .relay_mode(RelayMode::Disabled)
-        .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
-        .bind()?
+        .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?
+        .bind()
         .await?)
 }
 
