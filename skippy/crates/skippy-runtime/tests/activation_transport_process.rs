@@ -75,7 +75,8 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             let client = endpoint().await?;
             let connection = client
                 .connect(EndpointAddr::new(id).with_ip_addr(address), ACTIVATION_ALPN)
-                .await?;
+                .await
+                .context("client QUIC connect/handshake failed")?;
             let frame = ActivationFrame {
                 desc: ActivationDesc {
                     version: 1,
@@ -91,10 +92,17 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 },
                 payload: vec![0x6d; 32 * 1024],
             };
-            send_activation_frame(&connection, &frame).await?;
-            let (_ack_send, mut ack_recv) = connection.accept_bi().await?;
+            send_activation_frame(&connection, &frame)
+                .await
+                .context("client failed to send activation frame")?;
+            let (_ack_send, mut ack_recv) = connection
+                .accept_bi()
+                .await
+                .context("client timed out waiting for receiver acknowledgement stream")?;
             let mut ack = [0_u8; 2];
-            tokio::io::AsyncReadExt::read_exact(&mut ack_recv, &mut ack).await?;
+            tokio::io::AsyncReadExt::read_exact(&mut ack_recv, &mut ack)
+                .await
+                .context("client failed reading receiver acknowledgement")?;
             ensure!(&ack == b"OK", "server acknowledgement mismatch");
             client.close().await;
             Ok(())
