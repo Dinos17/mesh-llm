@@ -1,0 +1,115 @@
+//! Cross-process integration test for the activation-frame QUIC transport.
+//!
+//! The parent test process launches two independent copies of this test binary:
+//! one owns the receiver endpoint and the other owns the sender endpoint. This
+//! catches accidental reliance on shared in-process state in the transport.
+use anyhow::{Context, Result, ensure};
+use iroh::{Endpoint, EndpointAddr, RelayMode, SecretKey, endpoint::presets};
+use skippy_runtime::{
+    activation_transport::{
+        ACTIVATION_ALPN, MAX_ACTIVATION_PAYLOAD_BYTES, receive_activation_frame,
+        send_activation_frame,
+    },
+    types::{ActivationDesc, ActivationFrame},
+};
+use std::{
+    io::{BufRead, BufReader},
+    net::{Ipv4Addr, SocketAddr},
+    process::{Command, Stdio},
+};
+
+async fn endpoint() -> Result<Endpoint> {
+    Ok(Endpoint::builder(presets::Minimal)
+        .secret_key(SecretKey::generate())
+        .alpns(vec![ACTIVATION_ALPN.to_vec()])
+        .relay_mode(RelayMode::Disabled)
+        .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))
+        .bind()?
+        .await?)
+}
+
+#[tokio::test]
+async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
+    match std::env::var("OSSIN_QUIC_PROCESS_ROLE").as_deref() {
+        Ok("server") => {
+            let server = endpoint().await?;
+            let address = server.bound_sockets()[0];
+            println!("OSSIN_QUIC_READY {} {}", server.id(), address);
+            let incoming = server.accept().await.context("wait for client")?;
+            let connection = incoming.accept()?.await.context("server handshake")?;
+            let frame = receive_activation_frame(
+                &connection,
+                connection.remote_id(),
+                MAX_ACTIVATION_PAYLOAD_BYTES,
+            )
+            .await?;
+            ensure!(frame.payload == vec![0x6d; 32 * 1024], "payload mismatch");
+            ensure!(frame.desc.producer_stage_index == 3, "descriptor mismatch");
+            connection.close(0u32.into(), b"test complete");
+            server.close().await;
+            Ok(())
+        }
+        Ok("client") => {
+            let id: iroh::EndpointId = std::env::var("OSSIN_QUIC_SERVER_ID")?.parse()?;
+            let address: SocketAddr = std::env::var("OSSIN_QUIC_SERVER_ADDR")?.parse()?;
+            let client = endpoint().await?;
+            let connection = client
+                .connect(EndpointAddr::new(id).with_ip_addr(address), ACTIVATION_ALPN)
+                .await?;
+            let frame = ActivationFrame {
+                desc: ActivationDesc {
+                    version: 1,
+                    producer_stage_index: 3,
+                    layer_start: 3,
+                    layer_end: 6,
+                    token_count: 7,
+                    sequence_count: 1,
+                    part_count: 0,
+                    payload_bytes: 32 * 1024,
+                    frontier_identity: [0x31; 32],
+                    parts: Default::default(),
+                },
+                payload: vec![0x6d; 32 * 1024],
+            };
+            send_activation_frame(&connection, &frame).await?;
+            client.close().await;
+            Ok(())
+        }
+        _ => {
+            let executable = std::env::current_exe()?;
+            let mut server = Command::new(&executable)
+                .args(["--exact", "quic_activation_handoff_between_separate_processes", "--nocapture"])
+                .env("OSSIN_QUIC_PROCESS_ROLE", "server")
+                .stdout(Stdio::piped())
+                .stderr(Stdio::inherit())
+                .spawn()?;
+            let stdout = server.stdout.take().context("server stdout unavailable")?;
+            let mut reader = BufReader::new(stdout);
+            let mut ready = String::new();
+            loop {
+                ready.clear();
+                let count = reader.read_line(&mut ready)?;
+                if count == 0 {
+                    let status = server.wait()?;
+                    anyhow::bail!("server exited before ready signal: {status}");
+                }
+                if ready.starts_with("OSSIN_QUIC_READY ") {
+                    break;
+                }
+            }
+            let fields: Vec<_> = ready.split_whitespace().collect();
+            ensure!(fields.len() == 3, "malformed server ready line: {ready}");
+            let client_status = Command::new(&executable)
+                .args(["--exact", "quic_activation_handoff_between_separate_processes", "--nocapture"])
+                .env("OSSIN_QUIC_PROCESS_ROLE", "client")
+                .env("OSSIN_QUIC_SERVER_ID", fields[1])
+                .env("OSSIN_QUIC_SERVER_ADDR", fields[2])
+                .status()?;
+            ensure!(client_status.success(), "client process failed: {client_status}");
+            drop(reader);
+            let server_status = server.wait()?;
+            ensure!(server_status.success(), "server process failed: {server_status}");
+            Ok(())
+        }
+    }
+}
