@@ -33,7 +33,9 @@ mod session;
 mod speech_recognition;
 mod speech_stream;
 mod stage_planning;
-pub use stage_planning::plan_safetensors_stage_runtime_plans_from_memory;
+pub use stage_planning::{
+    GgufStageRuntimePlan, plan_safetensors_stage_runtime_plans_from_memory,
+};
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod types;
