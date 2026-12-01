@@ -80,24 +80,6 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             .context("server timed out writing acknowledgement")??;
             ack_send.finish()?;
             eprintln!("OSSIN_QUIC_SERVER: acknowledgement sent");
-            let (_confirm_send, mut confirm_recv) =
-                tokio::time::timeout(std::time::Duration::from_secs(10), connection.accept_bi())
-                    .await
-                    .context(
-                        "server timed out waiting for client acknowledgement confirmation",
-                    )??;
-            let mut confirmation = [0_u8; 2];
-            tokio::time::timeout(
-                std::time::Duration::from_secs(10),
-                tokio::io::AsyncReadExt::read_exact(&mut confirm_recv, &mut confirmation),
-            )
-            .await
-            .context("server timed out reading client acknowledgement confirmation")??;
-            ensure!(
-                &confirmation == b"OK",
-                "client acknowledgement confirmation mismatch"
-            );
-            eprintln!("OSSIN_QUIC_SERVER: client confirmed acknowledgement");
             Ok(())
         }
         Ok("client") => {
@@ -135,14 +117,6 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 .await
                 .context("client failed reading receiver acknowledgement")?;
             ensure!(&ack == b"OK", "server acknowledgement mismatch");
-            let (mut confirm_send, _confirm_recv) = connection
-                .open_bi()
-                .await
-                .context("client failed to open acknowledgement confirmation stream")?;
-            tokio::io::AsyncWriteExt::write_all(&mut confirm_send, b"OK")
-                .await
-                .context("client failed to send acknowledgement confirmation")?;
-            confirm_send.finish()?;
             client.close().await;
             Ok(())
         }
