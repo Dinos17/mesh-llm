@@ -67,7 +67,6 @@ pub use gguf_writer::{
     ModelInfo, write_gguf_from_parts, write_gguf_from_parts_consuming,
     write_gguf_metadata_from_parts,
 };
-pub use skippy_model::gguf_writer::{DirectCheckpoint, StagePlanningTensor};
 pub use kv_pages::{decode_cachegen_kv_page, encode_cachegen_kv_page};
 pub use laya::{LayaMemory, LayaModel, LayaModelInfo};
 pub use logging::{
@@ -101,6 +100,7 @@ pub use skippy_ffi::{
     ACTIVATION_FRAME_VERSION, ACTIVATION_IDENTITY_BYTES, ACTIVATION_MAX_DIMS, ACTIVATION_MAX_PARTS,
     ACTIVATION_PART_OPTIONAL,
 };
+pub use skippy_model::gguf_writer::{DirectCheckpoint, StagePlanningTensor};
 pub use speech_recognition::{
     MAX_SPEECH_SAMPLES, SPEECH_SAMPLE_RATE, SpeechModelHeader, SpeechRecognitionModel,
     SpeechRecognitionModelInfo, TranscriptSegment, Transcription, TranscriptionOptions,
