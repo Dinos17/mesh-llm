@@ -33,9 +33,6 @@ mod session;
 mod speech_recognition;
 mod speech_stream;
 mod stage_planning;
-pub use stage_planning::{
-    GgufStageRuntimePlan, plan_safetensors_stage_runtime_plans_from_memory,
-};
 #[cfg(any(test, feature = "test-support"))]
 pub mod test_support;
 mod types;
@@ -114,7 +111,7 @@ pub use speech_stream::{
 pub use stage_planning::{
     GgufStageRuntimePlan, gguf_shard_paths, plan_gguf_stage_resident_tensor_names,
     plan_gguf_stage_resident_tensor_names_for_range, plan_gguf_stage_runtime_plan_for_range,
-    plan_gguf_stage_runtime_plans,
+    plan_gguf_stage_runtime_plans, plan_safetensors_stage_runtime_plans_from_memory,
 };
 // KV page descriptor flags. Re-exported so callers can read a page's layout
 // without taking a direct dependency on the raw ABI crate.
