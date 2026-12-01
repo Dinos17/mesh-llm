@@ -152,7 +152,6 @@ fn plan_gguf_stage_runtime_plans_impl(
     )
 }
 
-
 /// Derive native stage plans directly from an owned RAM-backed SafeTensors checkpoint.
 ///
 /// The planner receives only an opaque shard label and the canonical tensor
