@@ -249,10 +249,10 @@ fn executes_two_contiguous_native_stages_through_activation_frame_handoff() -> R
     use serde_json::{Value, json};
     use skippy_model::{
         gguf_template::{MetadataOptions, metadata_from_hf_config_values},
-        gguf_writer::{RawGgufWriteOptions, TensorSelection, write_raw_safetensors_gguf},
-        tensor_map::TensorNameMap,
+        gguf_writer::DirectCheckpoint,
+        hf_checkpoint::SafetensorFile,
     };
-    use std::{collections::BTreeMap, fs};
+    use std::{collections::BTreeMap, path::PathBuf, sync::Arc};
 
     fn add_tensor(tensors: &mut Vec<(String, Vec<u64>, Vec<u8>)>, name: &str, shape: &[u64]) {
         let count = shape.iter().product::<u64>() as usize;
@@ -367,40 +367,36 @@ fn executes_two_contiguous_native_stages_through_activation_frame_handoff() -> R
     add_tensor(&mut tensors, "model.norm.weight", &[4]);
     add_tensor(&mut tensors, "lm_head.weight", &[4, 4]);
 
-    let metadata = metadata_from_hf_config_values(
-        "ossin-two-stage-planner-fixture",
-        tensors.len(),
-        &config_json,
-        Some(&tokenizer),
-        Some(&tokenizer_config),
-        MetadataOptions::default(),
-    )?;
-    let temp = tempfile::tempdir()?;
-    let checkpoint_dir = temp.path().join("checkpoint");
-    fs::create_dir_all(&checkpoint_dir)?;
-    fs::write(
-        checkpoint_dir.join("config.json"),
-        serde_json::to_vec(&config_json)?,
-    )?;
-    fs::write(
-        checkpoint_dir.join("model.safetensors"),
-        safetensors_bytes(&tensors)?,
-    )?;
-    let gguf_path = temp.path().join("two-layer-fixture.gguf");
-    write_raw_safetensors_gguf(
-        &checkpoint_dir,
-        &gguf_path,
-        RawGgufWriteOptions {
-            buffer_size: 4096,
-            metadata: Some(metadata),
-            tensor_name_map: TensorNameMap::HfToGguf,
-            split: None,
-            output_type: None,
-            tensor_selection: TensorSelection::All,
-        },
-    )?;
+    let shard_bytes: Arc<[u8]> = safetensors_bytes(&tensors)?.into();
+    let make_checkpoint = || -> Result<DirectCheckpoint> {
+        let metadata = metadata_from_hf_config_values(
+            "ossin-two-stage-planner-fixture",
+            tensors.len(),
+            &config_json,
+            Some(&tokenizer),
+            Some(&tokenizer_config),
+            MetadataOptions::default(),
+        )?;
+        let shard = SafetensorFile::from_bytes(
+            PathBuf::from("model.safetensors"),
+            Arc::clone(&shard_bytes),
+        )?;
+        Ok(DirectCheckpoint::from_memory(
+            "ossin-two-stage-planner-fixture",
+            &config_json,
+            metadata,
+            vec![shard],
+            4096,
+        )?)
+    };
 
-    let plans = crate::plan_gguf_stage_runtime_plans(&gguf_path, &[(0, 1), (1, 2)], 32, 1)?;
+    let planning_checkpoint = make_checkpoint()?;
+    let plans = crate::plan_safetensors_stage_runtime_plans_from_memory(
+        &planning_checkpoint,
+        &[(0, 1), (1, 2)],
+        32,
+        1,
+    )?;
     ensure!(plans.len() == 2, "planner did not return two stage plans");
     ensure!(
         !plans[0].activation_export_identities.is_empty(),
@@ -427,7 +423,11 @@ fn executes_two_contiguous_native_stages_through_activation_frame_handoff() -> R
         ..RuntimeConfig::default()
     };
     plans[0].clone().apply_to(&mut first_config);
-    let first_model = StageModel::open(&gguf_path, &first_config)?;
+    let first_model = StageModel::open_safetensors_from_memory(
+        make_checkpoint()?,
+        crate::CheckpointQuantization::Preserve,
+        &first_config,
+    )?;
     ensure!(
         first_model.output_activation_boundary().is_some(),
         "first native stage did not expose its activation output boundary"
@@ -441,7 +441,11 @@ fn executes_two_contiguous_native_stages_through_activation_frame_handoff() -> R
         ..RuntimeConfig::default()
     };
     plans[1].clone().apply_to(&mut second_config);
-    let second_model = StageModel::open(&gguf_path, &second_config)?;
+    let second_model = StageModel::open_safetensors_from_memory(
+        make_checkpoint()?,
+        crate::CheckpointQuantization::Preserve,
+        &second_config,
+    )?;
     ensure!(
         second_model.input_activation_boundary().is_some(),
         "second native stage did not expose its activation input boundary"
