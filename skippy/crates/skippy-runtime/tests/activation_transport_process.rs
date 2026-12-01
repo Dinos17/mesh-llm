@@ -144,7 +144,10 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             )
             .await
             .context("client timed out waiting for final server acknowledgement")??;
-            ensure!(&final_ack == b"DONE", "final server acknowledgement mismatch");
+            ensure!(
+                &final_ack == b"DONE",
+                "final server acknowledgement mismatch"
+            );
             client.close().await;
             Ok(())
         }
