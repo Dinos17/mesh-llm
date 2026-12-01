@@ -398,6 +398,48 @@ fn executes_two_contiguous_native_stages_through_activation_frame_handoff() -> R
         1,
     )?;
     ensure!(plans.len() == 2, "planner did not return two stage plans");
+
+    // Build an equivalent disk GGUF from the exact same SafeTensors bytes and
+    // metadata, then compare every planner-owned field. This catches offset,
+    // canonical-name, stage-residency, and activation-frontier drift.
+    let disk_dir = tempfile::tempdir()?;
+    std::fs::write(disk_dir.path().join("config.json"), serde_json::to_vec(&config_json)?)?;
+    std::fs::write(disk_dir.path().join("tokenizer.json"), serde_json::to_vec(&tokenizer)?)?;
+    std::fs::write(
+        disk_dir.path().join("tokenizer_config.json"),
+        serde_json::to_vec(&tokenizer_config)?,
+    )?;
+    std::fs::write(
+        disk_dir.path().join("model.safetensors"),
+        safetensors_bytes(&tensors)?,
+    )?;
+    let disk_gguf = disk_dir.path().join("model.gguf");
+    let disk_metadata = metadata_from_hf_config_values(
+        "ossin-two-stage-planner-fixture",
+        tensors.len(),
+        &config_json,
+        Some(&tokenizer),
+        Some(&tokenizer_config),
+        MetadataOptions::default(),
+    )?;
+    skippy_model::gguf_writer::write_raw_safetensors_gguf(
+        disk_dir.path(),
+        &disk_gguf,
+        skippy_model::gguf_writer::RawGgufWriteOptions {
+            buffer_size: 4096,
+            metadata: Some(disk_metadata),
+            tensor_name_map: skippy_model::tensor_map::TensorNameMap::HfToGguf,
+            split: None,
+            output_type: None,
+            tensor_selection: skippy_model::gguf_writer::TensorSelection::All,
+        },
+    )?;
+    let disk_plans =
+        crate::plan_gguf_stage_runtime_plans(&disk_gguf, &[(0, 1), (1, 2)], 32, 1)?;
+    ensure!(
+        plans == disk_plans,
+        "RAM-backed planner output differs from disk-backed native planner output:\nRAM: {plans:#?}\nDisk: {disk_plans:#?}"
+    );
     ensure!(
         !plans[0].activation_export_identities.is_empty(),
         "first stage has no activation export frontier"
