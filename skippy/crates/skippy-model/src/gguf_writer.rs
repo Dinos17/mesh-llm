@@ -208,7 +208,6 @@ impl DirectCheckpoint {
             "in-memory checkpoint has no SafeTensors shards"
         );
         let source = source_name.as_ref();
-        let tensor_count: usize = files.iter().map(|file| file.tensors().len()).sum();
         let mtp_layer_start = crate::gguf_template::mtp_layer_start_from_config(config)?;
         let tensor_name_map = mtp_layer_start
             .map(|layer_start| TensorNameMap::HfToGgufWithMtp { layer_start })
