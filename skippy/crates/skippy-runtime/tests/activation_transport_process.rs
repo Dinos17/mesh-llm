@@ -83,7 +83,9 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             let (_confirm_send, mut confirm_recv) =
                 tokio::time::timeout(std::time::Duration::from_secs(10), connection.accept_bi())
                     .await
-                    .context("server timed out waiting for client acknowledgement confirmation")??;
+                    .context(
+                        "server timed out waiting for client acknowledgement confirmation",
+                    )??;
             let mut confirmation = [0_u8; 2];
             tokio::time::timeout(
                 std::time::Duration::from_secs(10),
@@ -91,7 +93,10 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
             )
             .await
             .context("server timed out reading client acknowledgement confirmation")??;
-            ensure!(&confirmation == b"OK", "client acknowledgement confirmation mismatch");
+            ensure!(
+                &confirmation == b"OK",
+                "client acknowledgement confirmation mismatch"
+            );
             eprintln!("OSSIN_QUIC_SERVER: client confirmed acknowledgement");
             Ok(())
         }
