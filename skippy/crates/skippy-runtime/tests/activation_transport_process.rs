@@ -163,6 +163,8 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 .await
                 .context("client failed confirming final server acknowledgement")?;
             ack_send.finish()?;
+            // Let the receiver consume the final confirmation and finish its stream before shutdown.
+            tokio::time::sleep(std::time::Duration::from_millis(250)).await;
             client.close().await;
             Ok(())
         }
