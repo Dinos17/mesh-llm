@@ -64,9 +64,10 @@ pub use dflash::{
 pub use error::NativeError;
 pub(crate) use error::ensure_ok;
 pub use gguf_writer::{
-    DirectCheckpoint, ModelInfo, StagePlanningTensor, write_gguf_from_parts,
-    write_gguf_from_parts_consuming, write_gguf_metadata_from_parts,
+    ModelInfo, write_gguf_from_parts, write_gguf_from_parts_consuming,
+    write_gguf_metadata_from_parts,
 };
+pub use skippy_model::gguf_writer::{DirectCheckpoint, StagePlanningTensor};
 pub use kv_pages::{decode_cachegen_kv_page, encode_cachegen_kv_page};
 pub use laya::{LayaMemory, LayaModel, LayaModelInfo};
 pub use logging::{
