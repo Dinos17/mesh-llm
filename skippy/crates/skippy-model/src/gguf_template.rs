@@ -10,7 +10,7 @@ use crate::gguf_writer::GgufKv;
 use crate::inkling_metadata;
 
 pub mod nemotron_mtp;
-use crate::tokenizer_metadata::push_tokenizer_metadata;
+use crate::tokenizer_metadata::{push_bound_tokenizer_metadata, push_tokenizer_metadata};
 
 #[derive(Debug, Clone, Copy)]
 pub struct MetadataOptions {
@@ -27,6 +27,58 @@ pub fn metadata_from_hf_config(source: &Path, tensor_count: usize) -> Result<Vec
     metadata_from_hf_config_with_options(source, tensor_count, MetadataOptions::default())
 }
 
+/// Build canonical metadata from parsed in-memory config and tokenizer assets.
+///
+/// This is the filesystem-free counterpart used by RAM-only workers. Inkling
+/// metadata is rejected until its family-specific metadata path is migrated
+/// to the same bound-input interface; silently emitting incomplete metadata
+/// would produce an invalid model.
+pub fn metadata_from_hf_config_values(
+    model_name: &str,
+    tensor_count: usize,
+    config: &Value,
+    tokenizer: Option<&Value>,
+    tokenizer_config: Option<&Value>,
+    options: MetadataOptions,
+) -> Result<Vec<GgufKv>> {
+    ensure!(
+        !inkling_metadata::is_inkling_config(config),
+        "in-memory metadata for Inkling checkpoints is not yet supported"
+    );
+    let arch = architecture_name(config)?;
+    let mut metadata = vec![
+        GgufKv::string("general.architecture", arch),
+        GgufKv::string("general.name", model_name),
+        GgufKv::bool("skippy.convert.raw_safetensors", false),
+        GgufKv::u64("skippy.convert.tensor_count", tensor_count as u64),
+    ];
+    push_common_llm_metadata(&mut metadata, arch, config, options)?;
+    push_attention_metadata(&mut metadata, arch, config)?;
+    push_glm_dsa_indexer_metadata(&mut metadata, arch, config)?;
+    push_moe_metadata(&mut metadata, arch, config)?;
+    if let Some(tokenizer) = tokenizer {
+        let tokenizer_config = tokenizer_config.cloned().unwrap_or(Value::Null);
+        push_bound_tokenizer_metadata(
+            &mut metadata,
+            config,
+            tokenizer,
+            &tokenizer_config,
+            crate::tokenizer_metadata::tokenizer_pre(config)?,
+            None,
+        )?;
+    }
+    if options.include_mtp {
+        push_if_u32(
+            &mut metadata,
+            arch,
+            "nextn_predict_layers",
+            config,
+            "num_nextn_predict_layers",
+        );
+    }
+    Ok(metadata)
+}
+
 /// Reject checkpoint families before expensive tensor inspection when the
 /// native metadata/tensor mapping cannot faithfully represent their model.
 pub fn validate_native_checkpoint_architecture(config: &Value) -> Result<()> {
@@ -35,18 +87,23 @@ pub fn validate_native_checkpoint_architecture(config: &Value) -> Result<()> {
 
 pub fn mtp_layer_start_from_hf_config(source: &Path) -> Result<Option<u32>> {
     let config = read_hf_config(source)?;
-    if inkling_metadata::is_inkling_config(&config) {
-        return inkling_metadata::mtp_layer_start(&config);
+    mtp_layer_start_from_config(&config)
+}
+
+/// Resolve the MTP boundary from already-parsed in-memory Hugging Face config.
+pub fn mtp_layer_start_from_config(config: &Value) -> Result<Option<u32>> {
+    if inkling_metadata::is_inkling_config(config) {
+        return inkling_metadata::mtp_layer_start(config);
     }
-    let Some(nextn_layers) = optional_u32(&config, "num_nextn_predict_layers")
-        .or_else(|| optional_u32(&config, "mtp_num_hidden_layers"))
+    let Some(nextn_layers) = optional_u32(config, "num_nextn_predict_layers")
+        .or_else(|| optional_u32(config, "mtp_num_hidden_layers"))
     else {
         return Ok(None);
     };
     if nextn_layers == 0 {
         return Ok(None);
     }
-    required_u32(&config, "num_hidden_layers").map(Some)
+    required_u32(config, "num_hidden_layers").map(Some)
 }
 
 pub fn metadata_from_hf_config_with_options(
@@ -1444,6 +1501,63 @@ mod tests {
         assert!(metadata.iter().any(|kv| {
             matches!(kv, GgufKv::ArrayBool { key, value } if key == "inkling.attention.sliding_window_pattern" && value.len() == 74 && value[66] && !value[67])
         }));
+        fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn in_memory_metadata_matches_file_backed_llama_metadata() {
+        let config: Value = serde_json::json!({
+            "model_type": "llama",
+            "vocab_size": 2,
+            "max_position_embeddings": 128,
+            "hidden_size": 4,
+            "intermediate_size": 8,
+            "num_hidden_layers": 1,
+            "num_attention_heads": 1,
+            "rms_norm_eps": 0.00001
+        });
+        let tokenizer: Value = serde_json::json!({
+            "model": {
+                "type": "BPE",
+                "vocab": {"a": 0, "b": 1},
+                "merges": [["a", "b"]]
+            },
+            "decoder": {"type": "ByteLevel"},
+            "added_tokens": []
+        });
+        let tokenizer_config: Value = serde_json::json!({
+            "add_bos_token": false
+        });
+        let root = unique_temp_dir();
+        fs::create_dir_all(&root).unwrap();
+        fs::write(
+            root.join("config.json"),
+            serde_json::to_vec(&config).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("tokenizer.json"),
+            serde_json::to_vec(&tokenizer).unwrap(),
+        )
+        .unwrap();
+        fs::write(
+            root.join("tokenizer_config.json"),
+            serde_json::to_vec(&tokenizer_config).unwrap(),
+        )
+        .unwrap();
+
+        let file_backed = metadata_from_hf_config(&root, 7).unwrap();
+        let in_memory = metadata_from_hf_config_values(
+            root.file_name().unwrap().to_str().unwrap(),
+            7,
+            &config,
+            Some(&tokenizer),
+            Some(&tokenizer_config),
+            MetadataOptions::default(),
+        )
+        .unwrap();
+
+        assert_eq!(format!("{file_backed:?}"), format!("{in_memory:?}"));
         fs::remove_dir_all(root).unwrap();
     }
 

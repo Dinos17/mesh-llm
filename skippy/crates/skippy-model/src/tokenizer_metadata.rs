@@ -310,7 +310,7 @@ fn encode_merge_spaces(value: &str) -> String {
         .collect()
 }
 
-fn tokenizer_pre(config: &Value) -> Result<&'static str> {
+pub(crate) fn tokenizer_pre(config: &Value) -> Result<&'static str> {
     let model_type = config
         .get("model_type")
         .and_then(Value::as_str)

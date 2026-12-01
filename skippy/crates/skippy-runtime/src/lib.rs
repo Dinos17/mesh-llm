@@ -3,6 +3,7 @@ pub use skippy_ffi::Status;
 pub(crate) use skippy_ffi::TensorRole;
 
 mod activation;
+pub mod activation_transport;
 mod capability_probe;
 mod chat_sampling_metadata;
 mod checkpoint;
@@ -99,6 +100,7 @@ pub use skippy_ffi::{
     ACTIVATION_FRAME_VERSION, ACTIVATION_IDENTITY_BYTES, ACTIVATION_MAX_DIMS, ACTIVATION_MAX_PARTS,
     ACTIVATION_PART_OPTIONAL,
 };
+pub use skippy_model::gguf_writer::{DirectCheckpoint, StagePlanningTensor};
 pub use speech_recognition::{
     MAX_SPEECH_SAMPLES, SPEECH_SAMPLE_RATE, SpeechModelHeader, SpeechRecognitionModel,
     SpeechRecognitionModelInfo, TranscriptSegment, Transcription, TranscriptionOptions,
@@ -110,7 +112,7 @@ pub use speech_stream::{
 pub use stage_planning::{
     GgufStageRuntimePlan, gguf_shard_paths, plan_gguf_stage_resident_tensor_names,
     plan_gguf_stage_resident_tensor_names_for_range, plan_gguf_stage_runtime_plan_for_range,
-    plan_gguf_stage_runtime_plans,
+    plan_gguf_stage_runtime_plans, plan_safetensors_stage_runtime_plans_from_memory,
 };
 // KV page descriptor flags. Re-exported so callers can read a page's layout
 // without taking a direct dependency on the raw ABI crate.

@@ -179,7 +179,66 @@ pub struct ImatrixTensorLayout {
     pub value_count: usize,
 }
 
+/// Storage-neutral tensor descriptors for the native stage planner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagePlanningTensor {
+    pub name: String,
+    pub dimensions: Vec<u64>,
+    pub ggml_type: u32,
+    pub data_offset: u64,
+    pub stored_length: u64,
+}
+
 impl DirectCheckpoint {
+    /// Prepare a checkpoint entirely from caller-owned memory.
+    ///
+    /// The metadata must be canonical GGUF metadata generated from the same
+    /// in-memory Hugging Face config/tokenizer inputs. The supplied SafeTensors
+    /// shards remain memory-backed and are never materialized to disk.
+    pub fn from_memory(
+        source_name: impl AsRef<Path>,
+        config: &Value,
+        metadata: Vec<GgufKv>,
+        files: Vec<SafetensorFile>,
+        buffer_size: usize,
+    ) -> Result<Self> {
+        ensure!(buffer_size > 0, "buffer_size must be greater than zero");
+        ensure!(
+            !files.is_empty(),
+            "in-memory checkpoint has no SafeTensors shards"
+        );
+        let source = source_name.as_ref();
+        let mtp_layer_start = crate::gguf_template::mtp_layer_start_from_config(config)?;
+        let tensor_name_map = mtp_layer_start
+            .map(|layer_start| TensorNameMap::HfToGgufWithMtp { layer_start })
+            .unwrap_or(TensorNameMap::HfToGguf);
+        let hf_layout = HfTensorLayout::from_config(config, tensor_name_map)?;
+        let prepared = prepare_raw_safetensors_gguf_with_files_and_layout(
+            source,
+            &RawGgufWriteOptions {
+                buffer_size,
+                metadata: Some(metadata),
+                tensor_name_map,
+                split: None,
+                output_type: None,
+                tensor_selection: TensorSelection::All,
+            },
+            files,
+            hf_layout,
+        )?;
+        let mut metadata_gguf = Vec::new();
+        write_header_and_tensor_table(&mut metadata_gguf, &prepared.metadata, &prepared.tensors)?;
+        let aligned_len = usize::try_from(align_to(metadata_gguf.len() as u64, GGUF_ALIGNMENT))
+            .context("metadata GGUF length does not fit usize")?;
+        metadata_gguf.resize(aligned_len, 0);
+        Ok(Self {
+            files: prepared.files,
+            tensors: prepared.tensors,
+            metadata_gguf,
+            buffer_size,
+        })
+    }
+
     /// Open a checkpoint directory or SafeTensors file and prepare canonical
     /// llama.cpp metadata and names.
     pub fn open(source: &Path, buffer_size: usize) -> Result<Self> {
@@ -239,6 +298,23 @@ impl DirectCheckpoint {
     /// Number of canonical tensors exposed by this checkpoint.
     pub fn tensor_count(&self) -> usize {
         self.tensors.len()
+    }
+
+    /// Return the exact canonical tensor inventory used by the native planner.
+    ///
+    /// Offsets and lengths describe the metadata GGUF layout; tensor payloads
+    /// remain in the owned SafeTensors buffers. No file access is performed.
+    pub fn stage_planning_tensors(&self) -> Vec<StagePlanningTensor> {
+        self.tensors
+            .iter()
+            .map(|tensor| StagePlanningTensor {
+                name: tensor.name.clone(),
+                dimensions: tensor.dims.clone(),
+                ggml_type: tensor.ggml_type,
+                data_offset: tensor.gguf_offset,
+                stored_length: tensor.byte_len,
+            })
+            .collect()
     }
 
     /// Canonical tensor names and importance-vector widths expected by llama.cpp.
@@ -342,6 +418,16 @@ fn prepare_raw_safetensors_gguf_with_files(
     options: &RawGgufWriteOptions,
     files: Vec<SafetensorFile>,
 ) -> Result<PreparedGgufWrite> {
+    let hf_layout = HfTensorLayout::from_checkpoint(source, options.tensor_name_map)?;
+    prepare_raw_safetensors_gguf_with_files_and_layout(source, options, files, hf_layout)
+}
+
+fn prepare_raw_safetensors_gguf_with_files_and_layout(
+    source: &Path,
+    options: &RawGgufWriteOptions,
+    files: Vec<SafetensorFile>,
+    hf_layout: HfTensorLayout,
+) -> Result<PreparedGgufWrite> {
     ensure!(
         options.buffer_size > 0,
         "buffer_size must be greater than zero"
@@ -361,7 +447,6 @@ fn prepare_raw_safetensors_gguf_with_files(
     }
 
     let glm_dsa_kv_b_split = glm_dsa_kv_b_split_mode(metadata_seed.as_deref())?;
-    let hf_layout = HfTensorLayout::from_checkpoint(source, options.tensor_name_map)?;
     let tensors = collect_tensor_sources(
         &files,
         options.tensor_name_map,
@@ -825,6 +910,16 @@ impl HfTensorLayout {
             &fs::read(&path).with_context(|| format!("read {}", path.display()))?,
         )
         .with_context(|| format!("parse {}", path.display()))?;
+        Self::from_config(&config, tensor_name_map)
+    }
+
+    fn from_config(config: &Value, tensor_name_map: TensorNameMap) -> Result<Self> {
+        if !matches!(
+            tensor_name_map,
+            TensorNameMap::HfToGguf | TensorNameMap::HfToGgufWithMtp { .. }
+        ) {
+            return Ok(Self::Generic);
+        }
         let model_type = config
             .get("model_type")
             .and_then(Value::as_str)

@@ -1,4 +1,5 @@
 use crate::native_timing::native_call;
+use skippy_model::gguf_writer::DirectCheckpoint;
 use std::ffi::CString;
 use std::path::Path;
 use std::ptr;
@@ -467,6 +468,28 @@ impl StageModel {
         config: &RuntimeConfig,
     ) -> Result<Self> {
         let raw = crate::checkpoint::open_safetensors(source.as_ref(), quantization, config)?;
+        Self::from_opened_raw(
+            raw,
+            config,
+            "skippy_model_open_from_source returned a null handle",
+        )
+    }
+
+    /// Opens a prevalidated, RAM-backed SafeTensors checkpoint without touching
+    /// checkpoint paths or materializing an intermediate GGUF file. The same
+    /// native callback and exact per-stage resident tensor allowlist are used
+    /// as in the file-backed loader.
+    ///
+    /// Filesystem-backed importance matrices are intentionally rejected by
+    /// this entry point; callers needing an imatrix must use a memory-backed
+    /// imatrix API once one is provided.
+    pub fn open_safetensors_from_memory(
+        checkpoint: DirectCheckpoint,
+        quantization: crate::CheckpointQuantization,
+        config: &RuntimeConfig,
+    ) -> Result<Self> {
+        let raw =
+            crate::checkpoint::open_safetensors_from_memory(checkpoint, quantization, config)?;
         Self::from_opened_raw(
             raw,
             config,

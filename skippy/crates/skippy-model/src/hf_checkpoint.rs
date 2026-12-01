@@ -5,6 +5,7 @@ use std::fs::{self, File};
 use std::io::Write;
 use std::ops::Range;
 use std::path::{Component, Path, PathBuf};
+use std::sync::Arc;
 
 use anyhow::{Context, Result, ensure};
 use memmap2::{Mmap, MmapOptions};
@@ -51,10 +52,25 @@ struct SafetensorSummary {
 }
 
 #[derive(Debug)]
+enum SafetensorStorage {
+    Mmap(Mmap),
+    Owned(Arc<[u8]>),
+}
+
+impl SafetensorStorage {
+    fn as_slice(&self) -> &[u8] {
+        match self {
+            Self::Mmap(mapping) => mapping,
+            Self::Owned(bytes) => bytes,
+        }
+    }
+}
+
+#[derive(Debug)]
 pub struct SafetensorFile {
     path: PathBuf,
     data_start: u64,
-    mapping: Mmap,
+    storage: SafetensorStorage,
     tensors: BTreeMap<String, SafetensorTensorInfo>,
 }
 
@@ -66,7 +82,20 @@ impl SafetensorFile {
         // outlives every tensor slice exposed through its methods.
         let mapping = unsafe { MmapOptions::new().map(&file) }
             .with_context(|| format!("mmap {}", path.display()))?;
-        let parsed = SafeTensors::deserialize(&mapping)
+        Self::from_storage(path.to_path_buf(), SafetensorStorage::Mmap(mapping))
+    }
+
+    /// Parse a SafeTensors shard backed by caller-owned memory.
+    ///
+    /// The caller can supply a complete shard or a bounded shard assembled from validated
+    /// tensor ranges. The bytes are retained through shared ownership and are never written to disk.
+    pub fn from_bytes(name: impl Into<PathBuf>, bytes: Arc<[u8]>) -> Result<Self> {
+        Self::from_storage(name.into(), SafetensorStorage::Owned(bytes))
+    }
+
+    fn from_storage(path: PathBuf, storage: SafetensorStorage) -> Result<Self> {
+        let mapping = storage.as_slice();
+        let parsed = SafeTensors::deserialize(mapping)
             .with_context(|| format!("validate safetensors container {}", path.display()))?;
         let data_start = parsed
             .tensors()
@@ -105,9 +134,9 @@ impl SafetensorFile {
             );
         }
         Ok(Self {
-            path: path.to_path_buf(),
+            path,
             data_start,
-            mapping,
+            storage,
             tensors,
         })
     }
@@ -151,7 +180,8 @@ impl SafetensorFile {
         ensure!(buffer_size > 0, "buffer_size must be greater than zero");
         let range = tensor.absolute_data_range();
         let data = self
-            .mapping
+            .storage
+            .as_slice()
             .get(range.clone())
             .with_context(|| format!("tensor {name} range is outside {}", self.path.display()))?;
         for chunk in data.chunks(buffer_size) {
@@ -633,6 +663,38 @@ mod tests {
         assert_eq!(copied, 3);
         assert_eq!(output, vec![9, 8, 7]);
         fs::remove_dir_all(root).unwrap();
+    }
+
+    #[test]
+    fn opens_and_streams_safetensors_from_owned_memory_without_a_file() {
+        use std::sync::Arc;
+
+        let tensor_bytes = [9_u8, 8, 7];
+        let header = serde_json::json!({
+            "b.weight": {
+                "dtype": "U8",
+                "shape": [3],
+                "data_offsets": [0, 3]
+            }
+        })
+        .to_string();
+        let mut shard = Vec::new();
+        shard.extend_from_slice(&(header.len() as u64).to_le_bytes());
+        shard.extend_from_slice(header.as_bytes());
+        shard.extend_from_slice(&tensor_bytes);
+
+        let safetensor =
+            SafetensorFile::from_bytes("memory/model.safetensors", Arc::<[u8]>::from(shard))
+                .unwrap();
+        let mut output = Vec::new();
+        let copied = safetensor
+            .stream_tensor("b.weight", &mut output, 2)
+            .unwrap();
+
+        assert_eq!(safetensor.path(), Path::new("memory/model.safetensors"));
+        assert_eq!(safetensor.tensors().len(), 1);
+        assert_eq!(copied, 3);
+        assert_eq!(output, tensor_bytes);
     }
 
     #[test]

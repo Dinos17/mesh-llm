@@ -1,0 +1,61 @@
+name: OSSIN native CPU runtime gate
+
+on:
+  push:
+    branches:
+      - ossin/ram-backed-checkpoint
+    paths:
+      - "skippy/crates/skippy-ffi/**"
+      - "skippy/crates/skippy-runtime/**"
+      - "skippy/llama_cpp/**"
+      - "skippy/scripts/**"
+      - "scripts/prepare-llama.sh"
+      - "scripts/build-llama.sh"
+      - ".github/workflows/ossin-native-cpu-gate.yml"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  native-cpu:
+    name: Build pinned native CPU runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    env:
+      RUSTC_WRAPPER: /usr/bin/env
+      LLAMA_STAGE_BACKEND: cpu
+      SKIPPY_SPEECH_RECOGNITION: "OFF"
+      LLAMA_STAGE_BUILD_TESTS: "ON"
+      LLAMA_STAGE_FORCE_BUILD: "1"
+      CMAKE_BUILD_PARALLEL_LEVEL: "2"
+    steps:
+      - name: Checkout fork branch
+        uses: actions/checkout@v4
+        with:
+          ref: ossin/ram-backed-checkpoint
+          persist-credentials: false
+
+      - name: Install native build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y build-essential cmake ninja-build pkg-config libssl-dev
+
+      - name: Prepare pinned llama.cpp source
+        run: scripts/prepare-llama.sh pinned
+
+      - name: Build CPU native runtime and native probes
+        run: scripts/build-llama.sh --build-only
+
+      - name: Verify native link closure
+        run: |
+          set -euo pipefail
+          build_dir="$(scripts/build-llama.sh --print-build-dir)"
+          test -f "$build_dir/src/libllama.a"
+          test -f "$build_dir/common/libllama-common.a"
+          test -f "$build_dir/tools/mtmd/libmtmd.a"
+          test -x "$build_dir/bin/skippy-model-fixture-generator"
+          echo "Pinned native CPU runtime and fixture generator are present."
+
+      - name: Compile and run Rust runtime unit tests against native engine
+        run: cargo test --locked -p skippy-runtime --lib

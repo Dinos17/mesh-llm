@@ -261,7 +261,7 @@ pub struct TensorInfo {
     pub element_count: u64,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 pub struct ActivationDesc {
     pub version: u32,
     pub producer_stage_index: i32,
