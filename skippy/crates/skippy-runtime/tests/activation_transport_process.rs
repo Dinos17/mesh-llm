@@ -18,9 +18,9 @@ use std::{
     process::{Command, Stdio},
 };
 
-async fn endpoint() -> Result<Endpoint> {
+async fn endpoint(secret_key: SecretKey) -> Result<Endpoint> {
     Ok(Endpoint::builder(presets::Minimal)
-        .secret_key(SecretKey::generate())
+        .secret_key(secret_key)
         .alpns(vec![ACTIVATION_ALPN.to_vec()])
         .relay_mode(RelayMode::Disabled)
         .bind_addr(SocketAddr::from((Ipv4Addr::LOCALHOST, 0)))?
@@ -32,7 +32,7 @@ async fn endpoint() -> Result<Endpoint> {
 async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
     match std::env::var("OSSIN_QUIC_PROCESS_ROLE").as_deref() {
         Ok("server") => {
-            let server = endpoint().await?;
+            let server = endpoint(SecretKey::generate()).await?;
             let address = server.bound_sockets()[0];
             writeln!(
                 std::io::stdout(),
@@ -59,7 +59,7 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
                 std::time::Duration::from_secs(30),
                 receive_activation_frame(
                     &connection,
-                    connection.remote_id(),
+                    SecretKey::from_bytes(&[0x55; 32]).public(),
                     MAX_ACTIVATION_PAYLOAD_BYTES,
                 ),
             )
@@ -113,7 +113,7 @@ async fn quic_activation_handoff_between_separate_processes() -> Result<()> {
         Ok("client") => {
             let id: iroh::EndpointId = std::env::var("OSSIN_QUIC_SERVER_ID")?.parse()?;
             let address: SocketAddr = std::env::var("OSSIN_QUIC_SERVER_ADDR")?.parse()?;
-            let client = endpoint().await?;
+            let client = endpoint(SecretKey::from_bytes(&[0x55; 32])).await?;
             let connection = client
                 .connect(EndpointAddr::new(id).with_ip_addr(address), ACTIVATION_ALPN)
                 .await
