@@ -142,6 +142,49 @@ fn plan_gguf_stage_runtime_plans_impl(
     let tensors = tensor_descriptors(&shard_paths)?;
     anyhow::ensure!(!tensors.is_empty(), "GGUF tensor inventory is empty");
 
+    plan_from_tensor_descriptors(shard_paths, tensors, ranges, ctx_size, lane_count, validate_chain)
+}
+
+
+/// Derive native stage plans directly from an owned RAM-backed SafeTensors checkpoint.
+///
+/// The planner receives only an opaque shard label and the canonical tensor
+/// inventory. The label is an identity token, not a filesystem path; the native
+/// planner consumes the tensor descriptors and does not open shard paths.
+pub fn plan_safetensors_stage_runtime_plans_from_memory(
+    checkpoint: &crate::DirectCheckpoint,
+    ranges: &[(u32, u32)],
+    ctx_size: u32,
+    lane_count: u32,
+) -> Result<Vec<GgufStageRuntimePlan>> {
+    anyhow::ensure!(!ranges.is_empty(), "stage plan chain is empty");
+    anyhow::ensure!(ctx_size > 0, "stage planning context size must be positive");
+    anyhow::ensure!(lane_count > 0, "stage planning lane count must be positive");
+    let tensors = checkpoint
+        .stage_planning_tensors()
+        .into_iter()
+        .map(|tensor| TensorDescriptor {
+            name: tensor.name,
+            ggml_type: tensor.ggml_type,
+            dimensions: tensor.dimensions,
+            split_no: 0,
+            data_offset: tensor.data_offset,
+            stored_length: tensor.stored_length,
+        })
+        .collect::<Vec<_>>();
+    anyhow::ensure!(!tensors.is_empty(), "RAM checkpoint tensor inventory is empty");
+    let shard_labels = vec![PathBuf::from("ram://checkpoint/shard-00000")];
+    plan_from_tensor_descriptors(shard_labels, tensors, ranges, ctx_size, lane_count, true)
+}
+
+fn plan_from_tensor_descriptors(
+    shard_paths: Vec<PathBuf>,
+    tensors: Vec<TensorDescriptor>,
+    ranges: &[(u32, u32)],
+    ctx_size: u32,
+    lane_count: u32,
+    validate_chain: bool,
+) -> Result<Vec<GgufStageRuntimePlan>> {
     let package_id = package_id(&shard_paths, &tensors);
     let package_id = CString::new(package_id).expect("package identity contains no NUL");
     let shard_paths = shard_paths
@@ -307,6 +350,7 @@ fn plan_gguf_stage_runtime_plans_impl(
             runtime_plan(plan).with_context(|| format!("read stage {index} runtime plan"))
         })
         .collect()
+
 }
 
 pub fn gguf_shard_paths(model_path: &Path) -> Result<Vec<PathBuf>> {
