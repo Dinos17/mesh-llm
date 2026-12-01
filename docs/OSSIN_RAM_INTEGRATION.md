@@ -20,17 +20,19 @@ prototype and is not merged into upstream or the production OSSIN runtime.
 
 ## Remaining integration gap
 
-The two-stage native execution test currently creates a temporary GGUF file and
-uses `plan_gguf_stage_runtime_plans`, while the RAM checkpoint test currently
-opens a single stage and runs prefill/decode. These capabilities are tested
-separately, not yet as one end-to-end RAM-only distributed inference path.
+A RAM-backed stage-planning entry point now consumes the canonical tensor
+inventory exposed by `DirectCheckpoint::stage_planning_tensors()` and invokes
+the same native planner used by the file-backed path. It supplies an opaque
+`ram://` shard identity; native planning consumes tensor descriptors and does
+not open that identity as a file.
 
-The next implementation target is a stage-planning entry point that consumes
-RAM-resident model/checkpoint metadata (or a memory-backed GGUF inventory) and
-produces the same stage plans and activation identities as the existing
-production planner. It must not write an intermediate GGUF or checkpoint to disk.
+The two-stage native execution test still uses a temporary GGUF file and the
+file-backed planner, while the RAM checkpoint test opens one stage and runs
+prefill/decode. The new RAM planner is type-checked but is not yet exercised by
+a test comparing its output against the file-backed planner. These capabilities
+are not yet one end-to-end RAM-only distributed inference path.
 
-After that, add a combined synthetic test that:
+Next, add a planner parity test and then a combined synthetic test that:
 1. builds a two-layer synthetic SafeTensors checkpoint in RAM;
 2. derives matching contiguous stage plans without filesystem artifacts;
 3. opens both stage models from RAM with exact per-stage tensor allowlists;
