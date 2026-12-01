@@ -179,6 +179,16 @@ pub struct ImatrixTensorLayout {
     pub value_count: usize,
 }
 
+/// Storage-neutral tensor descriptors for the native stage planner.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct StagePlanningTensor {
+    pub name: String,
+    pub dimensions: Vec<u64>,
+    pub ggml_type: u32,
+    pub data_offset: u64,
+    pub stored_length: u64,
+}
+
 impl DirectCheckpoint {
     /// Prepare a checkpoint entirely from caller-owned memory.
     ///
@@ -289,6 +299,23 @@ impl DirectCheckpoint {
     /// Number of canonical tensors exposed by this checkpoint.
     pub fn tensor_count(&self) -> usize {
         self.tensors.len()
+    }
+
+    /// Return the exact canonical tensor inventory used by the native planner.
+    ///
+    /// Offsets and lengths describe the metadata GGUF layout; tensor payloads
+    /// remain in the owned SafeTensors buffers. No file access is performed.
+    pub fn stage_planning_tensors(&self) -> Vec<StagePlanningTensor> {
+        self.tensors
+            .iter()
+            .map(|tensor| StagePlanningTensor {
+                name: tensor.name.clone(),
+                dimensions: tensor.dims.clone(),
+                ggml_type: tensor.ggml_type,
+                data_offset: tensor.gguf_offset,
+                stored_length: tensor.byte_len,
+            })
+            .collect()
     }
 
     /// Canonical tensor names and importance-vector widths expected by llama.cpp.
